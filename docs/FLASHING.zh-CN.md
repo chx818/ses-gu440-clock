@@ -26,7 +26,7 @@
 - 先检查 SHA256，随后擦写、回读校验、发送电脑本地时间。命令行追加 `--dry-run` 只检查镜像、路径和依赖，不打开 USB。
 - CC2510 要有 Python、pyusb、libusb-package 和相邻的 CherryDAP 工程。可用环境变量 `CC2510_TOOL` 指向 `cc2510.py`。识别使用 `--drive-reset`，写入调用同一驱动的 `enter(True)`。B6 先整片擦除解锁，B2 直接进入分页擦写。末页必须为空。脚本逐页写入并回读，覆盖 31 页应用区并核对保留页。请等终端显示完成再断电。
 - **CC2510 所有 ERASE 入口会清空 W25X10 的整个 128 KiB 主存储区。** 临时程序只接受 EF 30 11，整片读回验空后将 2260 字节历法字库写入 0x8000 并逐字节校验。失败时停在临时程序，排查后重新执行脚本。自动版空槽使用内置五行画面。普通保留画布升级仍使用 tools/install.ps1。
-- CC2510 的 ERASE 脚本会初始化匹配的 NTAG 写权限，清除旧 NDEF 和校时数据，回读核对空记录与配置。未知配置或校验失败会停在临时程序。请移开手机。已刷好的 JS 自动版如只需初始化权限，请使用 `tools/install.ps1 -AutoPanel -PrepareNfc -Replace`，保留画布和原 NDEF。
+- CC2510 的 ERASE 脚本会初始化匹配的 NTAG 写权限，清除旧 NDEF 和校时数据，回读核对空记录与配置。未知配置或校验失败会停在临时程序。请移开手机。新版 NT3H2111 可能出厂为 CC `E1 11 6D 00`、AUTH0 `0xEE`（映射版本 1.1、等效关闭密码保护）；当前 `refurbish.bin` / `prepare.bin` 同时接受 `0x10/0x11` 映射与 `AUTH0 > 0xEB`，旧板和这类新 FS091 板都能直接使用一键脚本。已刷好的 JS 自动版如只需初始化权限，请使用 `tools/install.ps1 -AutoPanel -PrepareNfc -Replace`，保留画布和原 NDEF。
 - EFR32 需要 Python 和 pyOCD。原厂锁定时通过 DCI 执行设备擦除，锁定时无法先读取具体型号，请确认接的是 RFRTx023L。需要冷启动时按提示拔插同一探针 USB，不换板。已解锁时校验 DEVINFO 后清空 256 KiB 主 Flash。两种情况都会清除片内画布。需要保留画布的升级请走下文普通烧录流程。
 - EFR32FG22 的 ERASE 脚本不单独写入 NTAG 配置。
 

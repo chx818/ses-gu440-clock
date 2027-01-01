@@ -115,9 +115,9 @@ RAM 链接：普通目标 `--xram-loc 0xF310 --xram-size 0xAE4`；`refurbish` �
 | `auto` | 31716 | JS 自动双读，默认 PM2 + FD |
 | `clock` | 10790 | 经典便签版 |
 | `fast-c2` | 11859 | 历史快刷实验 |
-| `prepare` | 11312 | NTAG 初始化 |
+| `prepare` | 11326 | NTAG 初始化 |
 | `calibration` | 6834 | 极性校准 |
-| `refurbish` | 4797 | 擦写 + 预装资源（`0xF008/0xE38`） |
+| `refurbish` | 4800 | 擦写 + 预装资源（`0xF008/0xE38`） |
 | `canvas-pm1` | 31078 | PM1 对照 |
 | `canvas-nofd` | 31041 | 关闭 FD 门控对照 |
 | `canvas-keep` | 31014 | 场内自动续包实验（FS） |
@@ -163,3 +163,8 @@ RAM 链接：普通目标 `--xram-loc 0xF310 --xram-size 0xAE4`；`refurbish` �
 - 新 `auto.bin`（31716 B，余 28 B）已重刷并校验；`canvas` 31152 B、`auto-keep` 31578 B，所有 14 个发布镜像与 `SHA256SUMS.txt` 同步。
 - 德卡 T10 的逐包测试模式每次写完先主动掉场，再循环开合场直到读到 ACK（模拟手机 Web NFC 断连续传）。中国综合 27 条：3 包全部 `held_ack=True`、索引 0/1/2、回读差异 0；同一画布立即切中国全量 40 条：4 包全部 `held_ack=True`、索引 0/1/2/3、回读差异 0。后者证明第 0 包 0x20 配置扇区擦除 + 新槽轮换修复了 NOR 1→0 重写失败。
 - 等全刷完成后 `report`：`stage=04`、`slot=0x6000`、`refreshes=2`、`busy_mask=7`、`timeout=0`、`logbuf[20]=0`、`flash_jedec=ef3011`；再次 `sync` 已校回 PC 时间，板上保留 40 条中国全量包（2027-01-01 应命中“元旦”）。Android Chrome Web NFC 端到端与不拿开自动续包仍待真机，未据 T10 结果把 `FIELD_KEEP_POLL` 设为默认。
+
+
+### 新 FS091 板的 NT3H2111 出厂差异（2027-01-01）
+
+新接的一块 FS091 新板在 `refurbish.bin` 阶段报 `NFC 初始化失败（2）`，主控/W25X10 已通过。临时回执读出该板 block0/0x38 为：`head[0]=04, head[10..15]=00 00 E1 11 6D 00`，`tail[8..15]=00 00 00 00 00 00 FF EE`。与旧板相比只有两处合法差异：CC 映射版本为 `1.1`（`head[13]=0x11`），AUTH0 为 `0xEE`（旧板 `0xFF`；两者均 `>0xEB`，按数据手册都关闭密码保护）。`refurbish_nfc.h` 与 `prepare.h` 已放宽为接受映射版本 `0x10/0x11`、AUTH0 `>0xEB`，其余锁位/空 NDEF/回读校验不变；重新编译后 `refurbish` 4800 B、`prepare` 11326 B。该板随后用 `tools/flash_one.py CC2510 FS` 完整刷写通过（217.4 s，32 KiB 回读通过）。

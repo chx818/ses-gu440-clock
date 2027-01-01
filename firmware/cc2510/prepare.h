@@ -4,9 +4,11 @@ static void prepare(void) {
     uint8_t i;
     TAG=1; P1_4=1; DFLOAT(); CFLOAT(); delay(8);
     if(!discover() || address!=0x55 || !block(0,frame)) goto done;
-    if(frame[10]!=255 || frame[11]!=255 || frame[12]!=0xe1 ||
-       frame[13]!=0x10 || frame[14]!=0x6d || frame[15]!=15) goto done;
-    if(!block(0x38,frame+16) || frame[31]!=255) goto done;
+    if(frame[12]!=0xe1 || (frame[13]!=0x10 && frame[13]!=0x11) ||
+       frame[14]!=0x6d) goto done;
+    if(!((frame[10]==255 && frame[11]==255 && frame[15]==15) ||
+         (!frame[10] && !frame[11] && !frame[15]))) goto done;
+    if(!block(0x38,frame+16) || frame[31]<=0xeb) goto done;
     if(frame[24]==255 && frame[25]==63 && frame[26]==127) {
         frame[24]=frame[25]=frame[26]=0;
         if(!write_block(0x38,frame+16)) goto done;

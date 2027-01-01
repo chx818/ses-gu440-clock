@@ -16,8 +16,10 @@ static uint8_t format_tag(void){
     uint8_t i;
     address=0x55;
     if(!block(0,head)||!block(0x38,tail))return 1;
-    if(head[0]!=4||head[12]!=0xe1||head[13]!=0x10||head[14]!=0x6d||
-       tail[15]!=255)return 2;
+    // Newer NT3H2111 deliveries use mapping version 1.1 (0x11) and may ship
+    // with AUTH0=0xEE instead of 0xFF. AUTH0 > 0xEB disables password protection.
+    if(head[0]!=4||head[12]!=0xe1||(head[13]!=0x10&&head[13]!=0x11)||
+       head[14]!=0x6d||tail[15]<=0xeb)return 2;
     // Accept factory, writable, or interrupted after the dynamic block.
     if(!((head[10]==255&&head[11]==255&&head[15]==15)||
          (!head[10]&&!head[11]&&!head[15])))return 3;
