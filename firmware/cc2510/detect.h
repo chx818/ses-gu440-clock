@@ -4,14 +4,16 @@
 #define PANEL_JS80 80
 #define PANEL_HEADER 160
 static uint8_t panel_kind;
-static uint8_t identify_panel(const __xdata uint8_t *p){
-    if(p[0]!=0xa5 || p[1]!=0xa5 || p[2]!=0xcf || p[10]!=104)return PANEL_UNKNOWN;
-    if(p[11]==0 && p[12]==212 && p[15]==0 && p[17]==0x88 &&
-       p[48]==p[128] && p[56]==p[136] && p[64]==p[144] &&
-       p[56]!=0 && p[57]==0 && p[137]!=0)return PANEL_JS80;
-    if(p[11]==212 && p[15]==0x88 && p[16]==3 &&
-       p[44]==p[100] && p[51]==p[107] && p[58]==p[114] &&
-       p[44]!=0 && p[44]!=255)return PANEL_JS56;
+// Reads the OTP copy already captured in frame[0..159] directly (global
+// indexing is much cheaper on the 8051 than an __xdata pointer argument).
+static uint8_t identify_panel(void){
+    if(frame[0]!=0xa5 || frame[1]!=0xa5 || frame[2]!=0xcf || frame[10]!=104)return PANEL_UNKNOWN;
+    if(frame[11]==0 && frame[12]==212 && frame[15]==0 && frame[17]==0x88 &&
+       frame[48]==frame[128] && frame[56]==frame[136] && frame[64]==frame[144] &&
+       frame[56]!=0 && frame[57]==0 && frame[137]!=0)return PANEL_JS80;
+    if(frame[11]==212 && frame[15]==0x88 && frame[16]==3 &&
+       frame[44]==frame[100] && frame[51]==frame[107] && frame[58]==frame[114] &&
+       frame[44]!=0 && frame[44]!=255)return PANEL_JS56;
     return PANEL_UNKNOWN;
 }
 #ifndef PANEL_TEST
@@ -57,7 +59,7 @@ static void detect_panel(void){
 #endif
         delay(100);
     }
-    panel_kind=mismatch?PANEL_UNKNOWN:identify_panel(frame);
+    panel_kind=mismatch?PANEL_UNKNOWN:identify_panel();
     logbuf[25]=panel_kind;
     logbuf[24]=mismatch;
 }

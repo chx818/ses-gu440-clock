@@ -34,10 +34,16 @@ static uint8_t parse(const __xdata uint8_t *p) {
     for(k=0;k<sizeof(mime)-1;k++) if(p[i++]!=mime[k]) return 0;
     if(p[i]!='G'||p[i+2]>=24||p[i+3]>=60||p[i+4]>=60) return 0;
 #ifdef CANVAS
+#ifdef FIELD_KEEP_POLL
     if(p[i+1]==2) {
-        // Bit 7 is the device ACK. Already acknowledged records need no work.
         if(p[i+5]>8) return 0;
     } else
+#else
+    if(p[i+1]==2 || p[i+1]==3) {
+        // Bit 7 is the device ACK. Already acknowledged records need no work.
+        if(p[i+5]>11) return 0;
+    } else
+#endif
 #endif
     if(p[i+1]!=1||p[i+5]>1) return 0;
     if(crc16(p+i,PACKET_BYTES-2)!=word(p+i+PACKET_BYTES-2)) return 0;

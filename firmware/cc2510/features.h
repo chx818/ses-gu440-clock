@@ -55,9 +55,11 @@ static void sky_seek(uint16_t off){
 static uint8_t festival;
 static uint16_t moon_index;
 static uint8_t moon_day;
+static uint16_t side_addr;
 static void side_char(uint8_t id,uint8_t x,uint8_t y,uint8_t invert) {
     uint8_t i,j;
-    if(id>=57)sky_seek(FONT_OFF+24u*(id-57));
+    if(id==128)nor_begin(side_addr);
+    else if(id>=57)sky_seek(FONT_OFF+24u*(id-57));
     for(j=0;j<12;j++) {
         uint16_t bits;
         if(id<57)bits=side_font[12u*id+j];
@@ -107,15 +109,16 @@ static uint8_t lunar_cycle(uint16_t days,uint8_t draw) {
     side_char(d%10?d%10:10,x+48,y,0);
     return cycle;
 }
+static const __code uint8_t month_days[]={31,28,31,30,31,30,31,31,30,31,30,31};
 static void month_grid(uint8_t color) {
     uint16_t date=today,d=date,n;
     uint8_t year=0,month=1,first,k,x,y,wide=month_mode()==8;
     uint8_t origin=wide?1:65;
-    static const __code uint8_t lengths[]={31,28,31,30,31,30,31,31,30,31,30,31};
     if(!valid || d<10957u || d>47481u) return;
     while(d>=(n=365u+((year&3)==2))) { d-=n; ++year; }
-    while(d>=(n=lengths[month-1]+(month==2 && (year&3)==2))) { d-=n; ++month; }
+    while(d>=(n=month_days[month-1]+(month==2 && (year&3)==2))) { d-=n; ++month; }
     first=(date-d+4u)%7;
+    cal_month=month; cal_dom=d+1; cal_wday=(date+4u)%7;
     if(wide && (active[13]&64)){
         if(color){ if(month>=10)small_digit(1,149,3);small_digit(month%10,156,3);side_char(15,163,2,0); }
     }else if(wide){

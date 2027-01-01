@@ -11,6 +11,16 @@ static void pause_bus(void) {
 #else
 static void pause_bus(void){us(5);}
 #endif
+// Strict FD builds yield the I2C bus immediately if the phone's RF field
+// returns while a post-field poll is in progress. NXP recommends monitoring FD
+// around I2C frames; this prevents a fast Web NFC reconnect from colliding with
+// the MCU's packet read / NOR stage / ACK write. Experimental FIELD_KEEP_POLL
+// and NO_FD_POLL builds keep their previous behavior.
+#if defined(__SDCC) && !defined(RFRTX023L) && !defined(NTAG_BUS_ONLY) && \
+    !defined(NO_FD_POLL) && !defined(FIELD_KEEP_POLL) && !defined(CLOCK_TEST)
+#define RF_ABORT_ENABLED
+static uint8_t rf_guard;
+#endif
 static uint8_t high_clock(void) {
     uint16_t n=4000;
     CFLOAT();
@@ -50,6 +60,9 @@ static uint8_t block(uint8_t id,__xdata uint8_t *dst) {
         return 1;
     }
 #endif
+#ifdef RF_ABORT_ENABLED
+    if(rf_guard && !FD) return 0;
+#endif
     uint8_t i,b,v;
     if(!start(address<<1) || !send(id)) goto fail;
     stop();
@@ -73,6 +86,35 @@ fail:
     stop(); return 0;
 }
 
+#ifdef FIELD_KEEP_POLL
+#ifndef RFRTX023L
+// Read NT3H2111 session register NS_REG (block 0xFE, reg 6):
+// bit0 RF_FIELD_PRESENT, bit1 EEPROM_WR_BUSY, bit5 RF_LOCKED.
+// Powers the NFC rail itself; returns 0 on NACK (treated as "not safe").
+static uint8_t rfb,rfv;
+static uint8_t rf_ns(void) {
+    TAG=1; P1_4=1; DFLOAT(); CFLOAT(); delay(4);
+    rfv=0;
+    if(!start(address<<1) || !send(0xfe) || !send(6)) goto out;
+    stop();
+    rfb=24; do { pause_bus(); } while(--rfb);
+    if(!start((address<<1)|1)) goto out;
+    DFLOAT(); rfb=8;
+    do {
+        pause_bus();
+        if(!high_clock()) goto out;
+        rfv=(rfv<<1)|SDA;
+        CLOW();
+    } while(--rfb);
+    DLOW(); pause_bus();
+    if(!high_clock()) goto out;
+    CLOW();
+out:
+    stop(); TAG=0; DLOW(); CLOW();
+    return rfv;
+}
+#endif
+#endif
 static uint8_t seen_packet;
 #ifndef RFRTX023L
 static uint8_t flash_spi_byte(uint8_t v) {
@@ -92,6 +134,9 @@ static void probe_flash(void) {
 #endif
 static uint8_t write_block(uint8_t id,const __xdata uint8_t *src) {
     uint8_t i,ok=0;
+#ifdef RF_ABORT_ENABLED
+    if(rf_guard && !FD) return 0;
+#endif
     if(!start(address<<1) || !send(id)) goto end;
     for(i=0;i<16;i++) if(!send(src[i])) goto end;
     ok=1;
@@ -106,6 +151,9 @@ static uint8_t discover(void) {
     for(i=0;i<1;i++) {
 #else
     for(i=0;i<121;i++) {
+#endif
+#ifdef RF_ABORT_ENABLED
+        if(rf_guard && !FD) break;
 #endif
         if(i) address=i;
         if(!SCL || !SDA) break;
@@ -162,9 +210,12 @@ static uint8_t acknowledge(uint8_t pos) {
 }
 #endif
 static uint8_t last_poll;
-static void poll_tag(uint8_t boot) {
-    uint8_t i,pos,same;
+static uint8_t poll_tag(uint8_t boot) {
+    uint8_t i,pos,same,ok=1;
     uint16_t j;
+#ifdef RF_ABORT_ENABLED
+    rf_guard=!boot;
+#endif
     TAG=1;
 #ifndef RFRTX023L
     P1_4=1;
@@ -177,9 +228,9 @@ static void poll_tag(uint8_t boot) {
 #ifdef CANVAS
     if(boot) init_canvas();
 #endif
-    if(!address && !discover()) { goto done; }
+    if(!address && !discover()) { ok=0; goto done; }
     if(boot) load_rate();
-    if(!block(1,frame)) { ++logbuf[10]; goto done; }
+    if(!block(1,frame)) { ++logbuf[10]; ok=0; goto done; }
     logbuf[11]=frame[0];
 #ifdef CANVAS
     logbuf[12]=slot>>8;
@@ -190,32 +241,36 @@ static void poll_tag(uint8_t boot) {
     if(frame[0]==3 && frame[1]!=255) goto done;
 #ifdef CANVAS
     if(frame[0]==3 && frame[4]==0xc2) {
-        if(!block(2,frame+16) || !block(3,frame+32)) goto done;
+        if(!block(2,frame+16) || !block(3,frame+32)) { ok=0; goto done; }
         if(frame[29]=='G' && frame[30]==2 && (frame[34]&128)) goto done;
     }
     if(frame[30]!=2 && seen_packet && frame[0]==3 && frame[4]==0xc2) {
 #else
     if(seen_packet && frame[0]==3 && frame[4]==0xc2) {
 #endif
-        if(!block(3,frame+32)) goto done;
+        if(!block(3,frame+32)) { ok=0; goto done; }
         for(i=0;i<4 && token[2+i]==frame[35+i];i++) {}
         if(i==4) goto done;
     }
     for(i=1;i<INPUT_BYTES/16;i++) {
-        if(!block(1+i,frame+16*i)) { ++logbuf[10]; goto done; }
+        if(!block(1+i,frame+16*i)) { ++logbuf[10]; ok=0; goto done; }
     }
     pos=parse(frame);
-    if(!pos) { ++logbuf[20]; goto done; }
+    if(!pos) { ++logbuf[20]; ok=0; goto done; }
     same=token[0]==0x47 && token[1]==0x55;
     for(i=0;i<4;i++) if(token[2+i]!=frame[pos+6+i]) same=0;
 #ifdef CANVAS
+    #ifdef FIELD_KEEP_POLL
     if(frame[pos+1]==2) {
+#else
+    if(frame[pos+1]>=2) {
+#endif
         uint8_t result;
         if(pos!=29 || boot || !storage_ok) goto done;
-        if(!nor_open()) { nor_sleep(); goto done; }
+        if(!nor_open()) { nor_sleep(); ok=0; goto done; }
         result=stage_part(frame[pos+5],frame+pos+10);
         nor_sleep();
-        if(!result || !acknowledge(pos)) goto done;
+        if(!result || !acknowledge(pos)) { ok=0; goto done; }
         if(result==1) goto done;
         seen_packet=0; dirty=1;
     } else
@@ -257,6 +312,9 @@ static void poll_tag(uint8_t boot) {
 #endif
     }
 done:
+#ifdef RF_ABORT_ENABLED
+    rf_guard=0;
+#endif
 #if !defined(PREPARE_GU440) && !defined(CLOCK_TEST) && !defined(CANVAS)
     if(boot) probe_flash();
 #endif
@@ -265,6 +323,7 @@ done:
 #endif
     TAG=0;
     DLOW(); CLOW();
+    return ok;
 }
 
 static void service(void) {
@@ -280,9 +339,41 @@ static void service(void) {
     EA=1;
 #endif
     logbuf[6]=valid;
+#ifdef RFRTX023L
     if((uint8_t)(uptime-last_poll)>=2) {
         last_poll=uptime;
         poll_tag(0);
     }
+#elif defined(NO_FD_POLL)
+    if((uint8_t)(uptime-last_poll)>=2) {
+        last_poll=uptime;
+        poll_tag(0);
+    }
+#else
+    // NTAG FD (P1_1) is low while an NFC field is present. Never touch the
+    // tag over I2C while a phone owns the field: NT3H2111 arbitration would
+    // NAK the phone's NDEF read/write. Poll right after the field is gone and
+    // otherwise keep the bus idle (60 s fallback poll in case FD is unused).
+    {
+        uint8_t fw=field_wake;
+        field_wake=0;
+        if(FD) {
+            uint8_t age=(uint8_t)(uptime-last_poll);
+            if(!(fw||age>=(poll_fails?1:60))) return;
+        } else {
+#ifdef FIELD_KEEP_POLL
+            // Experimental auto-continue while the phone stays in the field:
+            // only poll when NS_REG says field present and RF side idle.
+            uint8_t ns=rf_ns();
+            if(!((ns&1) && !(ns&0x22))) return;
+#else
+            return;
+#endif
+        }
+    }
+    last_poll=uptime;
+    poll_fails=poll_tag(0)?0:(uint8_t)(poll_fails+1);
+    if(poll_fails>6) poll_fails=0;
+#endif
 }
 #endif // NTAG_BUS_ONLY

@@ -3,6 +3,7 @@ import subprocess
 root=Path(__file__).resolve().parents[1]
 src=(root/'firmware/efr32fg22/js_fast.h').read_text().split('static void js_plane')[0]
 test="""
+#include <stdint.h>
 #include <assert.h>
 static int CS, n;
 static unsigned char table[80];

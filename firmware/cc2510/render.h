@@ -111,6 +111,9 @@ static void number(uint8_t n) {
     if(n>=10) glyph(n/10);
     glyph(n%10);
 }
+#ifdef CANVAS
+static uint8_t cal_month,cal_dom,cal_wday;
+#endif
 static void calendar(uint16_t days) {
     uint8_t weekday=(days+4u)%7,year=0,month=1;
     uint16_t n;
@@ -118,6 +121,9 @@ static void calendar(uint16_t days) {
     if(!days || days>47481u) return;
     while(days>=(n=365u+((year&3)==2))) { days-=n; ++year; }
     while(days>=(n=lengths[month-1]+(month==2 && (year&3)==2))) { days-=n; ++month; }
+#ifdef CANVAS
+    cal_month=month; cal_dom=days+1; cal_wday=weekday;
+#endif
     left=6;
     number(20); glyph((year-30)/10); glyph((year-30)%10); glyph(10);
     number(month); glyph(11); number(days+1); glyph(12);

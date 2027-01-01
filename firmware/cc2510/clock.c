@@ -12,9 +12,11 @@
 #define RST P2_0
 #define POWER_N P0_0
 #define TAG P1_0
-static __xdata uint8_t frame[2756],note[NOTE_BYTES];
+#define FD P1_1
+static __xdata uint8_t frame[2756];
+static __xdata __at(0xf004) uint8_t note[NOTE_BYTES];
 static volatile __xdata __at(0xfe60) uint8_t host[7];
-static volatile __xdata __at(0xfe80) uint8_t logbuf[32];
+static volatile __xdata __at(0xf2e0) uint8_t logbuf[32];
 static volatile __xdata __at(0xf000) uint8_t host_day[4];
 #ifdef CANVAS
 static uint8_t restore_face;
@@ -73,18 +75,83 @@ static void set_time(uint8_t h,uint8_t m,uint8_t s) {
     WOREVT1=period>>8; WOREVT0=period; // nominal 34666 + 32/48 ticks
     WORIRQ=0x10; STIF=0; STIE=1; EA=1;
 }
-static void nap(void) {
-    edge();
-#if defined(JS0C1_FULL) || defined(JS0C1_WAVE) || defined(PANEL_AUTO)
-    // JS0C1 diagnostic profile: idle only, including between updates.
+// ---- PM2 deep sleep ---------------------------------------------------------
+// CC2510 errata issue 1 ("Part May Hang in Power Mode") affects PM2 and PM3.
+// TI's workaround lets DMA channel 0 write SLEEP = 0x04 when the chip wakes;
+// it requires HS RCOSC at 13 MHz, the 26 MHz crystal powered down and the
+// flash cache disabled (SWRZ014D, DN106). These buffers live in retained
+// XDATA 0xF300-0xF30E, below the PM2 retention limit 0xFDA1. 0xFF00-0xFFFF is
+// the 8051 DATA mirror (register banks, variables, stack) and must never be
+// used as a buffer.
+static __xdata __at(0xf300) uint8_t pm2_buf[7];
+static __xdata __at(0xf307) uint8_t pm2_dma[8];
+static uint8_t poll_fails;
+static volatile uint8_t field_wake;
+// pm2_buf: SLEEP=0x06 x6 then 0x04 (clears MODE at wake).
+// pm2_dma: src=pm2_buf, dst=0xDFBE (XDATA alias of SLEEP), len=7,
+//          block transfer, source +1, destination fixed.
+static const __code uint8_t pm2_data[15]={
+    0x06,0x06,0x06,0x06,0x06,0x06,0x04,
+    0xf3,0x00,0xdf,0xbe,0x00,0x07,0x20,0x42};
+static void pm2_init(void) {
+    uint8_t i,*d=pm2_buf;
+    for(i=0;i<15;i++) d[i]=pm2_data[i];
+}
+static uint16_t sleep_left(void) {
+    uint8_t h;
+    uint16_t v;
+    do { h=WORTIME1; v=((uint16_t)h<<8)|WORTIME0; } while(h!=WORTIME1);
+    return (uint16_t)((((uint16_t)WOREVT1<<8)|WOREVT0)-v);
+}
+// NTAG FD (P1_1, active low while an NFC field is present). The P1 interrupt
+// only wakes the chip when the field goes away, so service() can read the tag
+// after the phone has finished and never collides with its RF access.
+static void field_isr(void) __interrupt(P1INT_VECTOR) {
+    P1IFG=0;
+    P1IF=0;
     SLEEP&=~3;
-    PCON|=1;
-#else
+    field_wake=1;
+}
+static void nap(void) {
+#ifdef PM1_SLEEP
+    edge();
     SLEEP=(SLEEP&~3)|1;
     NOP(); NOP(); NOP();
     if(SLEEP&3) PCON|=1;
-#endif
     oscillator();
+#else
+    uint8_t i;
+    // PM2 needs at least 11.08 ms (384 ticks) between entry and the next
+    // Sleep Timer event. 448 ticks also covers the clock switch and sync below.
+    if(sleep_left()<448) {
+        uint8_t u=uptime;
+        while(uptime==u) {}
+        return;
+    }
+    SLEEP&=~4;                       // power up both HS oscillators
+    while(!(SLEEP&0x20)) {}          // HS RCOSC stable
+    CLKCON=0xc9;                      // 32k RC; HS RCOSC; tick/clock 13 MHz
+    while(!(CLKCON&0x40)) {}         // switch completed (>130 us)
+    SLEEP|=4;                         // power down the 26 MHz crystal
+    for(i=0;i<6;i++) edge();         // align to the 32 kHz clock
+    DMAARM|=0x81;                     // abort channel 0
+    DMA0CFGH=0xf3; DMA0CFGL=0x07;     // descriptor = pm2_dma
+    DMAARM=0x01;                      // arm channel 0
+    MEMCTR|=0x02;                     // errata: flash cache disabled
+    SLEEP=0x06;                       // OSC_PD=1, MODE=PM2
+    NOP(); NOP(); NOP();
+    if(SLEEP&0x03) {
+        __asm
+            mov 0xd7,#0x01            ; DMAREQ = channel 0
+            nop
+            orl 0x87,#0x01            ; PCON |= IDLE
+            nop
+        __endasm;
+    }
+    MEMCTR&=~0x02;
+    DMAARM|=0x81;
+    oscillator();
+#endif
 }
 static void apply_rate(void) {
     // 48 units per tick, nominal period = (26 MHz / 750) * 48.
@@ -122,14 +189,22 @@ static void calibrate(uint32_t stamp) {
 #endif
 
 void main(void) {
-    uint8_t i;
     EA=0;
     P0=3; P1=0x10; P2=0;
     P0DIR=0x2b; P1DIR=0x15; P2DIR|=7;
-    for(i=0;i<32;i++) logbuf[i]=0;
+    {
+        __xdata uint8_t *p=(__xdata uint8_t *)0xf004;
+        uint16_t k;
+        for(k=0;k<0x2fc;k++) p[k]=0;
+    }
     logbuf[0]=0x47; logbuf[1]=1;
+    pm2_init();
     oscillator();
     delay(8);
+#ifndef NO_FD_POLL
+    PICTL&=~0x02;                   // P1 rising edge (NFC field gone)
+    P1IFG=0; P1IF=0; P1IEN=0x02; IEN2|=0x10;
+#endif
     if(host[0]=='G' && host[1]=='U' && host[2]=='4' && host[3]=='4' &&
        host[4]<24 && host[5]<60 && host[6]<60) {
 #ifdef CANVAS
@@ -229,10 +304,13 @@ void main(void) {
 #else
             EA=0; h=hh; m=mm; EA=1;
 #endif
+            // Pure month calendars draw no time digits: day changes still set
+            // dirty via check_day(), but hour/minute ticks must not refresh.
 #ifdef CANVAS
-            if(month_mode()==8 && shown!=255 && shown_hour==h && !dirty) shown=m;
-#endif
+            if(dirty || shown==255 || (valid && month_mode()!=8 && (shown!=m || shown_hour!=h))) {
+#else
             if(dirty || shown==255 || (valid && (shown!=m || shown_hour!=h))) {
+#endif
                 logbuf[1]=3;
                 if(can_fast(h,m)) {
                     if(fast_refresh(m)) shown=m;

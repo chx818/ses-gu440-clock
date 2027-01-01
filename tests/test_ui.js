@@ -38,7 +38,7 @@ const test=`
  ensure(fields[0][0].value==='你好','draft');
  const output=[];window.Date=class extends Date{constructor(...args){if(!args.length)super(2026,11,26,15,48,0);else super(...args)}};
  for(let preset=0;preset<16;preset++){
-   $('preset').selectedIndex=preset;defaults();draw();
+   $('preset').selectedIndex=preset;defaults();if(preset>=8&&preset<=11)$('fest').value='cn_lunar';draw();
    if(preset>=6&&preset<=11)ensure(queue.length===1,'default one tap '+preset);
    if(preset>=8&&preset<=11){
      ensure($('preloaded').checked,'cache default');
@@ -65,6 +65,26 @@ const test=`
    await start(true);await tap();ensure(record.data.getUint8(5)===8,'sync');
    ensure(!mode,'sync complete');
  }
+ // Holiday packs are data in the HTML. A compact pack stays in the single
+ // preloaded canvas packet; larger packs append kind=3 resource packets.
+ for(const [id,n] of [['off',1],['cn_lunar',1],['cn',3],['us',3],['jp',3],['cn_all',4]]){
+   $('preset').selectedIndex=9;defaults();$('preloaded').checked=true;$('fest').value=id;draw();
+   ensure(queue.length===n,'festival pack '+id+' packets '+queue.length);
+   if(n>1){
+     ensure(queue[0].kind===undefined&&queue[1].kind===3&&queue[1][0]===0x52&&queue[1][1]===0,'resource header '+id);
+     ensure(queue[n-1][1]===n-2&&queue[n-1][2]===n-1,'resource numbering '+id);
+   }
+ }
+ $('fest').value='cn_all';draw();
+ writes=0;record=null;await start(false);
+ for(let i=0;i<queue.length;i++){
+   await tap();ensure(writes===i+1,'festival write '+i);
+   if(i===queue.length-1)break;
+   await tap();ensure(writes===i+1,'festival no ack '+i);
+   record.data.setUint8(5,i+128);
+ }
+ ensure(!mode&&writes===4,'festival multi-packet ACK kinds');
+ $('preset').selectedIndex=0;defaults();
  $('weight').selectedIndex=0;$('half').checked=true;draw();$('save').click();
  defaults();await $('load').onclick();
  ensure((queue[0][9]&6)===4,'style draft');

@@ -133,3 +133,47 @@ fast.bin 长 11229 字节，补 FF 至 32768 字节后全片读回校验通过�
 面板只读诊断两次读到相同的 A5 A5 CF 00 表头。0x30 和 0x80 开始的同一时序相距 80 字节，推断每组 8 字节。五个寄存器各发送 80 字节，仅 0x22、0x23 写相反驱动方向，其他像素保持中性。32 帧样板在 19:52 → 19:53 观察到稳定换分，但有残影。50 帧实验版增加 2、4 帧正反预脉冲，使用 `sh firmware/build.sh cc2510 JS0C1` 构建。另用 `sh firmware/cc2510/build.sh canvas-js0c1-quick` 或 `canvas-js0c1-full` 构建对照版。
 
 2026-12-26 19:56 → 19:57，CC2510 + SE2213JS0C1 样板采用每表 80 字节、2 和 4 帧交替预脉冲、50 帧目标驱动。19:57:29 的日志显示运行 61 秒，全刷 24 秒，累计刷新 2 次，其中局刷 1 次，BUSY 计数 0x07F7（约 2039 ms），失败和超时均为 0。观察者确认残影明显减轻、数字够黑。19:57:30 调试读回导致复位，已重新校时。实测使用原 JS 固件就地替换波形和休眠逻辑，发布镜像用相同波形参数重新编译，未独立整包上板。PM0 续航和长时间残影尚未验证。
+
+---
+
+## 2027-01-01 低功耗：PM2 深睡 + FD 门控 NFC 轮询（主机通过；JS0C1 走时/全刷/局刷实板通过，NFC 待测）
+
+详见 [power-and-nfc.zh-CN.md](power-and-nfc.zh-CN.md)。
+
+- **内存布局返工**：第一版曾误把缓冲区放到 `0xFF00–0xFFFF`；该区是 8051 DATA 256 B（寄存器组/变量/栈）的 XDATA 镜像，曾覆盖栈返回地址导致 PC 跑飞。现全部改到真实 XDATA：
+  - 保持区：`host_day=0xF000`、`note=0xF004`（700 B）、`active=0xF2C0`（16 B）、`geom=0xF2D0`（7 B）、`logbuf=0xF2E0`（32 B）、`pm2_buf=0xF300`（7 B）、`pm2_dma=0xF307`（8 B），均在 PM2 可保持的 `0xF000–0xFDA1`；
+  - XSEG：普通目标 `--xram-loc 0xF310 --xram-size 0xAE4`；canvas/auto/keep 含 `frame(2756)+work(16)+check(16)=2788 B`，即 `0xF310–0xFDF3`，其中 `frame` 尾部 `0xFDA2–0xFDD3`、`work=0xFDD4`、`check=0xFDE4` 属掉电区且使用前重建；仅用 `frame` 的 clock/prepare/calibration/fast-c2 实占 `0xF310–0xFDD3`；
+  - `main()` 启动显式清 `0xF004–0xF2FF`（764 B），`pm2_init()` 填 `0xF300–0xF30E`；`refurbish.c` 的 `result[32]` 改到 `0xF2E0`；`.map/.sym` 检查所有目标均无 `0xFFxx` 符号。
+- **PM2**：按 CC2510 勘误 Issue 1 workaround（HS RCOSC 13 MHz、XOSC 断电、关 flash cache，DMA ch0 向 SLEEP 写 `06×6,04`）+ `sleep_left()<448` tick 忙等守卫；DMA 描述符源 `0xF300` → 目的 `0xDFBE`。`PM1_SLEEP` 回退构建保留。
+- **FD 门控**：`service()` 以 P1_1 FD 上升沿中断 + 60 s 兜底门控；场内有场默认零 I²C；`poll_tag()` 返回成功/失败，失败逐秒重试、连续 7 次失败后清计数回 60 s 兜底；`NO_FD_POLL` 保留每 2 s 旧行为。
+- **自动续包实验**：新增 `FIELD_KEEP_POLL`、`canvas-keep`、`auto-keep`，默认构建不启用。场内每秒读 NT3H2111 `NS_REG`（block `0xFE` reg `6`），仅 `RF_FIELD_PRESENT=1 && RF_LOCKED=0 && EEPROM_WR_BUSY=0` 时轮询一次；JS 自动续包逻辑未改，网页文案改中性并加重试到 2 次（150/300 ms）。
+- **尺寸**：`canvas` 31131、`canvas-js` 31029、`canvas-js0c1` 31012、`canvas-js0c1-full` 30991、`canvas-js0c1-quick` 30875、`auto` 31695、`clock` 10790、`fast-c2` 11859、`prepare` 11312、`calibration` 6834、`refurbish` 4797、`canvas-pm1` 31057、`canvas-nofd` 31020、`canvas-keep` 31093、`auto-keep` 31657（上限 31744）。
+- **主机端全过**：15 个 CC2510 目标全编译；`.map/.sym/.mem` 地址/尺寸断言通过；`test.js`、`test.c`、`test_render`、`test_canvas.js/.c`、`test_fast`、`test_schedule`、`test_detect`、`test_wave`、`test_ui`、`test_flash_one` 全过；EFR32FG22 clean/fs sanity 通过；`GU440.html` 已重打包；`releases/cc2510` 14 个镜像与 `SHA256SUMS.txt` 已同步，`sha256sum -c` 与 FS/JS/JS0C1/AUTO `flash_one.py --dry-run` 通过。
+- **探针**：CherryDAP `REPORT` 指针已改为 `{0x90,0xF2,0xE0}`，重编并重刷 ESP32-S3（merged SHA256 `13bfbcbc85f1c8567d07f3a154934c4ebe1ba7d7046a903ac87677308bcc22e2`，镜像内 `F2E0` 命中 1 次、`FE80` 0 次）；诊断用 `FE80` 临时构建已还原。
+- **旧 JS0E1 屏幕失效定位**：旧固件运行时屏幕在 13:09 左右停走并发灰。回刷旧 `auto.bin` 对照并临时从 `0xFE80` 读旧日志：13:51:43 时 `time=13:51:43`、`uptime=148` 正确递增，但 `refreshes=0`、`busy_mask=8`、`timeout=8`，旧版也无法改变灰屏（用户确认）。CPU 未停，是旧屏幕/排线或面板供电失效；用户随后换为 **SE2213JS0C1**。
+- **JS0C1 新固件实测**：
+  - 13:58:25 重刷新 `auto.bin` 并校时；13:59:05 回执 `panel_kind=0x50`（80 B，双读一致）、`time=13:59:05`、`uptime=40`、`refreshes=1`、`timeout=0`、`busy_mask=0`，首轮全刷完成，正常显示；
+  - 14:01:06 校时 → 14:02:37 回执：`uptime=91` 正好等于经过的 91 秒、时间正确、`stage=4`、`refreshes=2`、`timeout=0`、`busy_mask=7`；首轮全刷 BUSY=39 s（`logbuf[2]=0x27`），跨分钟局刷 BUSY=2040 ms（`logbuf[16:17]=0x07f8`，累计快刷 1 次），确认 PM2 每秒唤醒、保持区和 JS0C1 快刷正常；
+  - 临时把板上时间设为 14:59:06，15:01:09 回执：`uptime=123`、时间正确、`stage=4`、`refreshes=3`、`timeout=0`，说明启动全刷、15:00 整点全刷、15:01 分钟局刷均完成；随后已校回 PC 真实时间 14:05:10，板上保留新 `auto.bin`。
+- **FD 电平实测**：无场时 `P1=0xD7`（P1_1=1），有场时 `P1=0xD1`（P1_1=0），确认 FD 低有效与上升沿中断假设正确。
+- **CCID 对照及取舍**：BP8903IRH-N 可用 PC/SC `FF B0/FF D6` 读写 NTAG，但写 EEPROM 时会短暂掉场；一次序列记录 `logbuf[20]=0xBF`（191 次半包解析失败），严格版在“保持连接”下也因读卡器自身掉场得到 20/20 ACK，无法与 `auto-keep` 的“真正不拿开”区分。实验版保持组 20/20、严格版移开组补 80 ms EEPROM 写完成后 20/20；统计受读卡器掉场污染，按无效处理，不据此默认启用 keep-poll。测试后已用板载 I²C 恢复空 NDEF，并刷回严格 `auto.bin` 校时留机。
+- **T10 有效对照与最终加固**：BP8903 CCID 掉场结论作废。德卡 T10 (PID_A135) 用 32 位 `dcrf32.dll` 直调，`dc_card_n` 读出 7 B UID，`dc_write` 不支持 NTAG216，改用 `dc_pro_commandsource` 原始 `30/A2` 命令，188 次页写整包回读 0 差异且保持连续 RF 场。严格版加固前 20 包场保持全部 `held_ack=False`（0/20），每包掉场 1.5 s 再开 20/20 ACK。随后在严格 FD 构建的 `block/write_block/discover` 加入 `rf_guard && !FD` 立即放弃本轮 I²C 的让总线保护，防止手机自动重连与 49 块读取/NOR/ACK 碰撞；`auto` 31695、`canvas` 31131，`auto-keep` 仍 31657（不启用该保护）。手机每包 Web NFC 会话断开会自动重连，严格版离场 ACK + 场内让总线更适合且更省电，默认仍为 `auto.bin`，keep-poll 仅保留实验。
+- **纯月历刷新修正与实测**：纯月历 `month_mode()==8` 不画时分，旧主循环仍因 `shown_hour != h` 每小时全刷一次。现改为 `month_mode()!=8` 才比较小时/分钟；纯月历只在首次、NFC 写入/校时和跨日全刷，温度随全刷更新。相关构建尺寸再降 14 B：`auto` 31695、`canvas` 31131、`auto-keep` 31657 等。实板用 T10 写入真实纯月历单包后把钟设到 15:59:50，跨越 16:00 等 96 秒回执 `refreshes=1`、`fast_count=0`、`stage=4`、`timeout=0`、`logbuf[12]=0x40`，证明整点不刷；随后已校回真实时间 16:03:28，板子保留纯月历模板运行。
+- **待真机确认**：安卓 Chrome Web NFC 多包成功率与“不拿开自动重连”体验；可选万用表 µA 实测。
+
+
+---
+
+## 2027-01-01 节日注入通用化与多包资源（主机通过；实板多包验证进行中）
+
+- **设计目标**：节日定义与字形属于 HTML 数据，经 NFC 注入 W25X10 槽内 `+0x1700`，以后改 `web/almanac.js` / 重打 `GU440.html` 即可增删节日或做多国/英文包，不改固件常量。固件只匹配规则并绘制两枚 12×12 点阵。
+- **数据格式**：4 B 头 `F C flags count` + 每条 50 B（2 B 规则 + 48 B 两枚字形），最多 40 条。固定日期为 `m,d`，星期规则为 `(0x80|m, (weekday<<5)|start)`，`start..start+6` 内指定星期命中；`start=25` 表示该月最后一个星期几。每标签宽 24 px（约 2 个汉字或 4 个 ASCII），固件不解析文字。
+- **地区包**：中国综合 27 条（元旦、情人、妇女、植树、消费、愚人、读书、航天、劳动、青年、母亲、护士、儿童、环境、父亲、建党、建军、医师、抗战、教师、烈士、国庆、双11、感恩、公祭、平安、圣诞）；中国全量 40 条再补国安、地球、博物、无烟、海洋、禁毒、918、记者、消防、交通、助残、宪法、澳门；另有仅公历/仅农历（保留原 8 个内置农历节日）、美国 16 条、日本 15 条和关闭。两枚 12×12 点阵只嵌入 50 B，标签短名是屏幕宽度约束，不是只收录 9 个节日。
+- **写入与重绘**：
+  - ≤9 条（≤499 B）仍嵌入最后一包画布 body 偏移 201，随槽提交原子写 `save_fest(a)`；
+  - 10～40 条由网页追加 2～3 个 `kind=3` 资源包 `[R,part,total,0,696B]`，写当前活动槽 `+0x1700+part*696`。中间包成功只 ACK 不置 `dirty`，最后一个包才置 `dirty=1` 重绘，避免半表刷新；`save_resource()` 用局部 `ok` 保留尺寸；
+  - 修复 Web `unpackRecord()` 只接受 `kind=2` 的漏洞（改为接受并返回 kind 2/3，body 固定 700 B），`sameBody()` 同时核对 kind，否则第一个资源包之后的 ACK 永远失败。
+- **重写覆盖修正（实板 27→40 条时发现）**：27 条和 40 条的画布头/事务 CRC 相同，旧 `stage_part()` 会因 `matches(active,p)` 提前返回，资源仍写到旧活动槽且不擦除；W25X10 只能 1→0，第二包开始写 1 位失败，实测 `held_ack=False`。最终修复：删除“头部相同提前返回”分支（每次提交都切到另一枚刚 `nor_reset` 的新槽，并且省 71 B），`save_resource()` 在 part0 用 0x20 指令擦除活动槽 `+0x1000..0x1FFF` 4 KiB 配置扇区后再写；历法 payload 始终在 `+0x100..+0x9D4`，不会伤画布。主机 `test_canvas.c` 增加重复同画布必须换槽、配置扇区全 0 时仍可擦写并通过的断言。
+- **最终尺寸**：删除旧分支并内联 0x20 擦除后：`canvas` 31152、`canvas-js` 31050、`canvas-js0c1` 31033、`full` 31012、`quick` 30896、`auto` 31716（余 28 B）、`canvas-pm1` 31078、`canvas-nofd` 31041、`canvas-keep` 31014、`auto-keep` 31578（余 166 B）；`clock` 10790、`fast-c2` 11859、`prepare` 11312、`calibration` 6834、`refurbish` 4797。`releases/cc2510` 14 个镜像与 `SHA256SUMS.txt` 已同步，`flash_one.py` 四个 CC2510 面板 dry-run 通过。
+- **主机测试**：新增 `tests/test_festival.js` 验证 7 个包（27/40 条）、全 2028 闰年逐日无规则冲突、母亲/父亲/感恩/阵亡等浮动日期、24 px 标签、≤9 条 padding 不破坏 2260 B sky 流、10～40 条 kind=3 重组、ACK kind2/3、坏 kind/CRC 拒绝；`tests/test_canvas.c` 增加第 40 条规则命中、星期规则、`side_char(128)` 字形绘制、资源包中间不重绘/末包重绘。WSL 主机全套、`check_layout.py`、`test_flash_one.py`、Chrome `test_browser.py`（27 案像素全匹配）均通过。
+- **实板（17:27–17:32）**：新 `auto.bin`（31716 B）经 COM19 刷写并回读校验。补齐 T10 的 `-DropEach`（每次写完先掉场，轮询直到 ACK，模拟手机 Web NFC 会话断开），先写中国 27 条：**3/3 包 `held_ack=True`，索引 0/1/2，回读 diff 0**；紧接着在同一张画布上改写中国全量 40 条：**4/4 包 `held_ack=True`，索引 0/1/2/3，回读 diff 0**。这验证了 27→40 同画布复用、资源第 0 包擦配置扇区和末包重绘链路。写入后同步并等全刷完成，`report` 为 `stage=04`、`slot=0x6000`、`refreshes=2`、`busy_mask=7`、`timeout=0`、`logbuf[20]=0`（半包/解析失败 0）；随后再次 `sync` 校回 PC 真实时间并保留 40 条包在机。当天为 2027-01-01，`cn`/`cn_all` 的第一条固定规则均为 1/1 元旦。

@@ -27,6 +27,7 @@ figure.vertical{width:min(100%,220px,24vh);margin:auto;padding:0;border-radius:0
 <section><label>日期 <input type="range" id="dateScale" min="4" max="14" value="8"><span id="dateSize"></span></label><select aria-label="日期旋转" id="dateTurn"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select><select aria-label="日期位置" id="dock"><option value="top">置顶</option><option value="bottom">置底</option><option value="free">自由拖动</option><option value="hide">隐藏</option></select></section>
 </div>
 <section id="styleRow"><label>数字<select id="weight"><option>粗体</option><option>细体</option></select></label><label><input type="checkbox" id="half">12 小时制</label></section>
+<section id="festRow" style="display:none"><label>地区与节日 <select id="fest"></select></label></section>
 <label id="cacheRow" style="display:none"><input id="preloaded" type="checkbox" checked>使用 CC2510 预装历法，一碰切换。EFR32 或未预装的旧板请取消勾选。</label>
 <div id="lines"></div>
 <small id="note">右上角由价签读取芯片温度，随全刷更新。预览用虚线占位。</small>
@@ -46,7 +47,7 @@ figure.vertical{width:min(100%,220px,24vh);margin:auto;padding:0;border-radius:0
 <section><button id="write" class="primary">写入钟面并校时</button><button id="sync">只校时</button></section>
 <section id="txActions"><button hidden id="replaceTag">覆盖此标签的旧内容</button><button hidden id="retry">重发当前包</button><button hidden id="restart">从第 1 包重发</button><button hidden id="cancel">结束传输</button></section>
 <output id="status" aria-live="polite"></output>
-<small>只靠近已刷画布版的价签。写入会覆盖 NFC 上的内容。每包碰一次，中间移开约 4 秒。最后一包写完即可移开。只校时会调用 Flash 中的钟面。</small>
+<small>只靠近已刷画布版的价签。写入会覆盖 NFC 上的内容。每包碰一次：移开约 1 秒价签确认后再碰下一包；部分手机保持贴着也会自动续包。最后一包写完即可移开。只校时会调用 Flash 中的钟面。</small>
 </main>
 <script>const lunarBase=10933,lunations=[43, 12, 33, 34, 3, 4, 37, 6, 7, 40, 9, 42, 43, 12, 33, 34, 3, 36, 20, 37, 6, 7, 40, 9, 42, 11, 44, 33, 34, 3, 36, 5, 38, 7, 8, 41, 10, 43, 12, 33, 34, 3, 36, 37, 6, 39, 8, 9, 42, 11, 44, 1, 34, 18, 35, 36, 5, 38, 7, 40, 9, 42, 11, 44, 1, 34, 3, 36, 5, 38, 39, 8, 41, 10, 43, 12, 33, 2, 35, 4, 37, 6, 39, 23, 40, 41, 10, 43, 44, 1, 2, 35, 4, 5, 38, 7, 40, 41, 42, 11, 44, 33, 2, 3, 36, 5, 6, 39, 8, 41, 42, 11, 44, 33, 34, 3, 4, 37, 21, 6, 39, 8, 41, 10, 43, 44, 33, 2, 35, 4, 37, 6, 7, 40, 9, 42, 11, 44, 33, 2, 35, 36, 5, 38, 7, 8, 41, 10, 43, 12, 33, 2, 35, 36, 20, 37, 6, 39, 8, 41, 10, 43, 12, 33, 2, 35, 4, 37, 38, 7, 40, 9, 42, 11, 44, 1, 34, 3, 36, 5, 38, 7, 40, 41, 25, 42, 11, 44, 1, 34, 3, 4, 37, 6, 39, 40, 41, 10, 43, 12, 33, 2, 35, 4, 5, 38, 7, 40, 41, 10, 43, 44, 1, 34, 3, 36, 5, 6, 54, 7, 40, 9, 42, 43, 44, 1, 34, 3, 36, 5, 6, 39, 8, 41, 10, 43, 44, 33, 2, 35, 4, 37, 6, 7, 40, 9, 10, 43, 44, 1, 34, 35, 36, 20, 37, 6, 7, 40, 9, 42, 11, 44, 1, 34, 35, 4, 37, 6, 39, 8, 41, 10, 43, 12, 33, 2, 35, 4, 37, 38, 7, 40, 9, 42, 11, 44, 1, 34, 18, 3, 36, 37, 6, 39, 40, 9, 42, 11, 44, 1, 34, 3, 4, 37, 6, 39, 40, 9, 42, 43, 12, 33, 2, 35, 4, 5, 38, 22, 39, 8, 41, 42, 43, 12, 33, 2, 35, 4, 5, 38, 7, 8, 41, 42, 43, 12, 33, 34, 3, 36, 5, 6, 39, 8, 9, 42, 43, 12, 33, 34, 35, 4, 37, 21, 6, 39, 8, 9, 42, 43, 12, 33, 34, 3, 36, 5, 38, 7, 40, 9, 10, 43, 44, 1, 34, 3, 36, 37, 6, 39, 8, 41, 10, 43, 12, 1, 34, 35, 19, 36, 5, 38, 39, 8, 41, 10, 43, 12, 33, 2, 3, 36, 5, 38, 39, 8, 41, 42, 11, 44, 1, 34, 3, 4, 37, 6, 39, 8, 41, 42, 43, 27, 44, 1, 34, 3, 4, 37, 6, 39, 8, 41, 42, 11, 44, 33, 2, 35, 4, 5, 38, 7, 8, 41, 42, 11, 44, 33, 34, 3, 36, 5, 6, 54, 7, 8, 41, 10, 43, 44, 33, 34, 3, 36, 5, 6, 39, 8, 9, 42, 11, 44, 33, 34, 3, 36, 5, 38, 7, 40, 9, 10, 43, 12, 33, 34, 3, 36, 37, 21, 38, 7, 40, 9, 42, 11, 12, 33, 2, 35, 36, 5, 38, 7, 40, 41, 10, 43, 12, 1, 34, 3, 36, 5, 38, 39, 8, 41, 42, 11, 44, 1, 34, 18, 3, 36, 5, 38, 7, 40, 41, 10, 43, 44, 1, 34, 3, 4, 37, 6, 7, 40, 41, 10, 43, 44, 33, 2, 35, 4, 5, 38, 7, 23, 40, 9, 42, 43, 44, 33, 2, 35, 4, 5, 38, 7, 8, 41, 10, 43, 44, 33, 2, 35, 4, 37, 6, 39, 8, 9, 42, 11, 44, 33, 2, 35, 36, 5, 53, 6, 39, 8, 9, 42, 11, 44, 1, 34, 35, 4, 37, 38, 7, 40, 9, 10, 43, 12, 33, 2, 35, 4, 37, 38, 7, 40, 41, 10, 43, 12, 1, 34, 3, 51, 4, 37, 6, 39, 40, 9, 42, 43, 12, 33, 2, 3, 36, 5, 6, 39, 40, 9, 42, 43, 44, 1, 34, 3, 4, 37, 6, 7, 40, 24, 41, 42, 43, 44, 1, 34, 3, 4, 37, 6, 7, 40, 9, 42, 43, 44, 1, 34, 35, 4, 5, 38, 7, 8, 41, 10, 43, 44, 1, 34, 35, 4, 37, 6, 54, 7, 8, 41, 10, 43, 12, 33, 34, 35, 4, 37, 6, 39, 8, 9, 42, 11, 44, 1, 34, 35, 4, 37, 6, 39, 40, 9, 10, 43, 12, 33, 2, 35, 4, 52, 5, 38, 39, 8, 41, 42, 11, 12, 33, 2, 35, 4, 37, 6, 39, 8, 41, 42, 43, 12, 33, 2, 3, 36, 5, 6, 39, 8, 41, 42, 43, 12, 33, 34, 3, 19, 36, 5, 6, 39, 8, 41, 42, 43, 12, 33, 34, 3, 4, 37, 6, 7, 40, 9, 42, 43, 12, 33, 34, 3, 36, 5, 38, 7, 23, 40, 9, 42, 11, 44, 33, 34, 3, 36, 5, 38, 7, 8, 41, 10, 43, 12, 33, 34, 3, 36, 37, 6, 39, 8, 9, 42, 11, 44, 1, 34, 3, 36, 37, 21, 38, 7, 40, 9, 42, 11, 44, 1, 34, 3, 36, 5, 38, 39, 8, 41, 10, 43, 12, 33, 2, 35, 4, 5, 38, 39, 8, 41, 42, 11, 44, 1, 34, 3, 36, 20, 5, 38, 7, 40, 41, 42, 11, 44, 1, 34, 3, 36, 5, 6, 39, 8, 41, 42, 11, 44, 33, 2, 35, 4, 37, 6, 7, 40, 24, 41, 10, 43, 44, 33, 2, 35, 4, 37, 6, 7, 40, 9, 42, 11, 44, 33, 2, 35, 36, 5, 38, 7, 8, 41, 10, 43, 12, 33, 2, 35, 36, 5, 38, 22, 39, 8, 41, 10, 43, 12, 33, 2, 35, 4, 37, 38, 7, 40, 9, 42, 11, 44, 1, 34, 3, 36, 5, 38, 7, 40, 41, 10, 43, 12, 33, 2, 35, 4, 20, 37, 6, 39, 40, 41, 10, 43, 12, 33, 2, 35, 4, 5, 38, 7, 40, 41, 10, 43, 44, 1, 34, 3, 36, 5, 6, 39, 8, 41, 10, 43, 44, 33, 2, 35, 19, 36, 5, 6, 39, 8, 9, 42, 43, 44, 1, 34, 35, 4, 37, 6, 7, 40, 9, 10, 43, 44, 1, 34, 35, 36, 5, 6, 39, 23, 40, 9, 10, 43, 44, 1, 34, 35, 4, 37, 6, 39, 8, 41, 10, 43, 12, 33, 2, 35, 4, 37, 38, 7, 40, 9, 42, 11, 44, 1, 34, 3, 4, 37, 53, 6, 39, 40, 9, 42, 11, 44, 1, 34, 3, 4, 37, 6, 39, 40, 9, 42, 43, 12, 33, 2, 35, 4, 5, 38, 7, 40, 9, 42, 43, 44, 1, 34, 3, 36, 20, 5, 38, 7, 8, 41, 42, 43, 12, 33, 34, 3, 36, 5, 6, 39, 8, 9, 42, 43, 12, 33, 34, 35, 4, 37, 6, 7, 40, 24, 9, 42, 43, 12, 33, 34, 3, 36, 5, 38, 7, 40, 9, 10, 43, 12, 33, 34, 3, 36, 37, 6, 39, 8, 41, 10, 43, 12, 1, 34, 35, 4, 37, 6, 54, 39, 8, 41, 10, 43, 12, 1, 34, 3, 36, 5, 38, 39, 8, 41, 42, 11, 44, 1, 34, 3, 4, 37, 6, 39, 8, 41, 42, 43, 12, 33, 2, 35, 4, 20, 37, 6, 7, 40, 41, 42, 11, 44, 33, 2, 35, 4, 5, 38, 7, 8, 41, 42, 11, 44, 33, 34, 3, 36, 5, 6, 7, 40, 9, 42, 11, 44, 33, 34, 18, 35, 36, 5, 6, 39, 8, 9, 42, 11],sideChars="\u65e5\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u6b63\u51ac\u814a\u95f0\u6708\u521d\u5eff\u7b2c\u5468\u5e74\u661f\u671f\u7532\u4e59\u4e19\u4e01\u620a\u5df1\u5e9a\u8f9b\u58ec\u7678\u5b50\u4e11\u5bc5\u536f\u8fb0\u5df3\u5348\u672a\u7533\u9149\u620c\u4ea5\u9f20\u725b\u864e\u5154\u9f99\u86c7\u9a6c\u7f8a\u7334\u9e21\u72d7\u732a";
 </script>
@@ -71,8 +72,115 @@ figure.vertical{width:min(100%,220px,24vh);margin:auto;padding:0;border-radius:0
   }
  }
 
-function almanac(now,preset){
- const year=now.getFullYear(),y=year-2000,hour=now.getHours(),compact=preset>=10,seasons=preset%2;
+
+// Injected festival data is stored with the canvas in W25X10 flash.
+// Record: 2 rule bytes + two 12x12 1-bit glyphs (48 bytes).
+const FEST_REC=50;
+// Region packs live in HTML and are injected over NFC; firmware only evaluates
+// two rule bytes and draws two 12x12 bitmaps. rule0 is the month, rule1 the day.
+// A weekday rule uses rule0=0x80|month and rule1=(weekday<<5)|startDay: it
+// matches that weekday inside [startDay, startDay+6]. startDay=25 gives the
+// last weekday of a month. Labels fit the 24 px field (2 CJK or 4 ASCII).
+const cnCore=[
+ {label:'元旦',m:1,d:1},
+ {label:'情人',m:2,d:14},
+ {label:'妇女',m:3,d:8},{label:'植树',m:3,d:12},{label:'消费',m:3,d:15},
+ {label:'愚人',m:4,d:1},{label:'读书',m:4,d:23},{label:'航天',m:4,d:24},
+ {label:'劳动',m:5,d:1},{label:'青年',m:5,d:4},{label:'母亲',m:5,weekday:0,start:8},{label:'护士',m:5,d:12},
+ {label:'儿童',m:6,d:1},{label:'环境',m:6,d:5},{label:'父亲',m:6,weekday:0,start:15},
+ {label:'建党',m:7,d:1},
+ {label:'建军',m:8,d:1},{label:'医师',m:8,d:19},
+ {label:'抗战',m:9,d:3},{label:'教师',m:9,d:10},{label:'烈士',m:9,d:30},
+ {label:'国庆',m:10,d:1},
+ {label:'双11',m:11,d:11},{label:'感恩',m:11,weekday:4,start:22},
+ {label:'公祭',m:12,d:13},{label:'平安',m:12,d:24},{label:'圣诞',m:12,d:25}
+];
+const cnExtra=[
+ {label:'国安',m:4,d:15},{label:'地球',m:4,d:22},
+ {label:'博物',m:5,d:18},{label:'无烟',m:5,d:31},
+ {label:'海洋',m:6,d:8},{label:'禁毒',m:6,d:26},
+ {label:'918',m:9,d:18},
+ {label:'记者',m:11,d:8},{label:'消防',m:11,d:9},
+ {label:'交通',m:12,d:2},{label:'助残',m:12,d:3},{label:'宪法',m:12,d:4},{label:'澳门',m:12,d:20}
+];
+// Examples for HTML-only region injection. Labels are localized in the HTML
+// pack, not interpreted by firmware; English pages can emit compact English
+// bitmaps later without touching the device image.
+const usItems=[
+ {label:'元旦',m:1,d:1},{label:'马丁',m:1,weekday:1,start:15},
+ {label:'情人',m:2,d:14},{label:'总统',m:2,weekday:1,start:15},
+ {label:'母亲',m:5,weekday:0,start:8},{label:'阵亡',m:5,weekday:1,start:25},
+ {label:'父亲',m:6,weekday:0,start:15},{label:'自由',m:6,d:19},{label:'独立',m:7,d:4},
+ {label:'劳动',m:9,weekday:1,start:1},{label:'哥伦',m:10,weekday:1,start:8},
+ {label:'万圣',m:10,d:31},{label:'退伍',m:11,d:11},{label:'感恩',m:11,weekday:4,start:22},
+ {label:'平安',m:12,d:24},{label:'圣诞',m:12,d:25}
+];
+const jpItems=[
+ {label:'元旦',m:1,d:1},{label:'成人',m:1,weekday:1,start:8},
+ {label:'建国',m:2,d:11},{label:'天皇',m:2,d:23},{label:'昭和',m:4,d:29},
+ {label:'宪法',m:5,d:3},{label:'绿日',m:5,d:4},{label:'儿童',m:5,d:5},
+ {label:'海日',m:7,weekday:1,start:15},{label:'山日',m:8,d:11},
+ {label:'敬老',m:9,weekday:1,start:15},{label:'体育',m:10,weekday:1,start:8},
+ {label:'文化',m:11,d:3},{label:'勤劳',m:11,d:23},{label:'圣诞',m:12,d:25}
+];
+const festivalSets={
+ cn:{label:'中国 · 综合（农历 + 公历）',lunar:true,items:cnCore},
+ cn_all:{label:'中国 · 全量（含扩展纪念日）',lunar:true,items:cnCore.concat(cnExtra)},
+ cn_greg:{label:'中国 · 仅公历',lunar:false,items:cnCore},
+ cn_lunar:{label:'中国 · 仅农历传统',lunar:true,items:[]},
+ us:{label:'美国 · 联邦与常见节日',lunar:false,items:usItems},
+ jp:{label:'日本 · 法定与常见节日',lunar:false,items:jpItems},
+ off:{label:'不显示节日',lunar:false,items:[]}
+};
+function festBitmap(text){
+ const chars=Array.from(text),units=chars.reduce((n,ch)=>n+(ch.codePointAt(0)<127?6:12),0);
+ if(units>24)throw Error('节日文字太长：'+text);
+ const px=new Uint8Array(12*24),out=new Uint8Array(48);
+ let x=Math.floor((24-units)/2);
+ for(const ch of chars){
+  const cp=ch.codePointAt(0),w=cp<127?6:12,pos=glyphIndex(cp)*24;
+  for(let j=0;j<12;j++){
+   const mask=pixels12.charCodeAt(pos+2*j)*256+pixels12.charCodeAt(pos+2*j+1);
+   for(let i=0;i<w;i++)if(mask&(32768>>i))px[j*24+x+i]=1;
+  }
+  x+=w;
+ }
+ for(let j=0;j<12;j++)for(let g=0;g<2;g++){
+  let bits=0;
+  for(let i=0;i<12;i++)if(px[j*24+g*12+i])bits|=32768>>i;
+  out[g*24+j*2]=bits>>8;out[g*24+j*2+1]=bits&255;
+ }
+ return out;
+}
+function drawFestBitmap(text,x,y){
+ const b=festBitmap(text);
+ for(let g=0;g<2;g++)for(let j=0;j<12;j++)for(let i=0;i<12;i++)
+  if(b[g*24+j*2+(i>>3)]&(128>>(i&7)))c.fillRect(x+g*12+i,y+j,1,1);
+}
+function festivalBlob(region='cn'){
+ const set=festivalSets[region]||festivalSets.cn;
+ if(set.items.length>40)throw Error('节日条目最多 40 个');
+ const out=new Uint8Array(4+set.items.length*FEST_REC);
+ out.set([0x46,0x43,set.lunar?1:0,set.items.length]);
+ set.items.forEach((v,i)=>{
+  const o=4+i*FEST_REC,rule=v.d===undefined;
+  out[o]=rule?(0x80|v.m):v.m;
+  out[o+1]=rule?(v.weekday<<5)|v.start:v.d;
+  out.set(festBitmap(v.label),o+2);
+ });
+ return out;
+}
+function festivalMatch(now,items){
+ const m=now.getMonth()+1,d=now.getDate(),wd=now.getDay();
+ for(const v of items){
+  if(v.d!==undefined){if(v.m===m&&v.d===d)return v}
+  else if(v.m===m&&v.weekday===wd&&d>=v.start&&d<v.start+7)return v;
+ }
+ return null;
+}
+
+function almanac(now,preset,region='cn'){
+ const year=now.getFullYear(),y=year-2000,hour=now.getHours(),compact=preset>=10,seasons=preset%2,fset=festivalSets[region]||festivalSets.cn;
  const day=Date.UTC(year,now.getMonth(),now.getDate())/86400000,d=day-Date.UTC(year,0,1)/86400000;
  const pack=(off,i)=>sky.assets[off+(i>>2)]>>(2*(i&3))&3;
  const term=(i)=>sky.termBase[i%24]+pack(0,y*24+i);
@@ -89,7 +197,7 @@ function almanac(now,preset){
   l-=29+(v>>5);
  }
  const v=lunations[idx],m=v&15,ld=l+1,leap=v&16;
- const fest=leap?-1:[101,115,505,707,815,909,1208,1229+(v>>5)].indexOf(m*100+ld);
+ const fest=fset.lunar&&!leap?[101,115,505,707,815,909,1208,1229+(v>>5)].indexOf(m*100+ld):-1,holiday=fest<0?festivalMatch(now,fset.items):null;
  c.fillStyle=ink[0];
  {
   const x=compact?150:leap?6:0,b=compact?65:66;
@@ -118,6 +226,9 @@ function almanac(now,preset){
  if(fest>=0){
   const x=compact?169:88,b=compact?86:66;
   small(sky.festChars[2*fest],x,b);small(sky.festChars[2*fest+1],x+12,b);
+ }else if(holiday){
+  const x=compact?166:84,b=compact?86:66;
+  c.fillStyle=ink[1];drawFestBitmap(holiday.label,x,b);
  }else if(compact){
   const th=day+3-(day+3)%7,jan=Date.UTC(new Date(th*86400000).getUTCFullYear(),0,1)/86400000;
   small(18,158,87);pair(1+Math.floor((th-jan)/7),173,88);small(19,190,87);
@@ -213,25 +324,30 @@ function parts(black,red,x,y,dateY,hourRed,options=0,preloaded=false,extra=[]){
  for(let i=0;i<bytes.length;i+=690){
   const a=new Uint8Array(700);a.set([id>>8,id&255,...meta,...bytes.slice(i,i+690)]);chunks.push(a)
  }
+ if((options&64)&&extra.length){
+  const last=chunks[chunks.length-1];
+  if(extra.length>499)throw Error('节日资源过大');
+  last.set(extra,201);
+ }
  return chunks
 }
-function message(index,body,now=new Date(Date.now()+2000)){
+function message(index,body,now=new Date(Date.now()+2000),kind=2){
  const a=new Uint8Array(712),v=new DataView(a.buffer);
- a.set([71,2,now.getHours(),now.getMinutes(),now.getSeconds(),index]);
+ a.set([71,kind,now.getHours(),now.getMinutes(),now.getSeconds(),index]);
  v.setUint32(6,Math.floor(now.getTime()/1000));a.set(body,10);
  v.setUint16(710,crc(a.subarray(0,710)));return a
 }
 function unpackRecord(data){
  if(!data||data.byteLength!==712)return null;
- const a=new Uint8Array(data.buffer,data.byteOffset,712).slice(),ack=!!(a[5]&128);
+ const a=new Uint8Array(data.buffer,data.byteOffset,712).slice(),ack=!!(a[5]&128),kind=a[1];
  a[5]&=127;
- if(a[0]!==71||a[1]!==2||crc(a.subarray(0,710))!==(a[710]*256+a[711]))return null;
- return {ack,index:a[5],body:a.slice(10)}
+ if(a[0]!==71||(kind!==2&&kind!==3)||crc(a.subarray(0,710))!==(a[710]*256+a[711]))return null;
+ return {ack,index:a[5],kind,body:a.slice(10,710)}
 }
 </script>
 <script>
 const font=/*CALENDAR*/[0,0,0,3584,4352,4864,5376,5376,6400,4352,3584,0,0,0,0,0,0,0,1024,7168,1024,1024,1024,1024,1024,7936,0,0,0,0,0,0,0,3584,4352,256,512,1024,2048,4096,7936,0,0,0,0,0,0,0,3584,4352,256,1536,256,256,4352,3584,0,0,0,0,0,0,0,1536,2560,2560,4608,4608,7936,512,512,0,0,0,0,0,0,0,7936,4096,4096,7680,256,256,4352,3584,0,0,0,0,0,0,0,3584,4352,4096,7680,4352,4352,4352,3584,0,0,0,0,0,0,0,7936,256,256,512,512,1024,1024,1024,0,0,0,0,0,0,0,3584,4352,4352,3584,4352,4352,4352,3584,0,0,0,0,0,0,0,3584,4352,4352,4352,3840,256,4352,3584,0,0,0,0,0,0,1024,2044,2112,4160,2040,1088,1088,8188,64,64,64,0,0,0,0,2040,1032,1032,2040,1032,1032,2040,1032,2056,2056,4152,0,0,0,0,4088,2056,2056,2056,2056,4088,2056,2056,2056,2056,4088,0,0,0,0,4088,2056,4088,2056,4088,2176,4088,4224,4088,128,8188,0,0,0,0,2364,8100,2340,3900,2340,3876,2364,8100,36,2372,4236,0,0,0,0,0,0,0,0,0,8188,0,0,0,0,0,0,0,0,0,0,4088,0,0,0,0,0,0,0,8188,0,0,0,0,0,4088,0,0,0,0,2032,0,0,0,0,8188,0,0,0,0,8188,4644,4644,4644,4644,4644,5180,6148,4100,4100,8188,0,0,0,0,4088,256,256,256,4080,528,528,528,1040,1040,8188,0,0,0,0,256,128,0,8188,0,0,1040,1032,2056,2052,4100,0,0,0,0,0,0,0,0,0,7936,0,0,0,0,0,0,0,0,0,1536,2304,2304,1536,0,0,0,0,0,0,0,0,0,0,0,0,3584,4352,4096,4096,4096,4096,4352,3584,0,0,0,0];
-const $=id=>document.getElementById(id),face=$('face');let c=face.getContext('2d',{willReadFrequently:true});
+const $=id=>document.getElementById(id),face=$('face');$('fest').innerHTML=Object.entries(festivalSets).map(([k,v])=>'<option value="'+k+'">'+v.label+'</option>').join('');let c=face.getContext('2d',{willReadFrequently:true});
 const ink=['#141414','#bd201d'],statusEl=$('status'),mime='application/x-gu440';
 let art=null,queue=[],last='',drag=null,mode=0;
 if(window.GuTag)$('art').accept='image/*';
@@ -591,13 +707,13 @@ function monthGrid(now,wide,extra=false){
 function draw(){
  $('inkRow').style.display=$('dither').value==='ink'?'flex':'none';
  if(inkCache&&inkCache.art!==art)inkCache=null;
- const preset=$('preset').selectedIndex,month=preset>=6&&preset<12,picture=preset===16,free=preset===2;
+ const preset=$('preset').selectedIndex,month=preset>=6&&preset<12,isAlmanac=preset>=8&&preset<=11,picture=preset===16,free=preset===2;
  $('orientRow').style.display=free||picture?'flex':'none';$('layers').hidden=!free;
  orient((picture||free)&&$('portrait').value==='1');
  $('dimensions').textContent='GU440　'+face.width+' × '+face.height;
  const layout=free?freeData():null;
  const flags=picture?128:month?[8,16,88,120,72,104][preset-6]:(free?160:preset===4?32:0)|($('weight').selectedIndex*2)|($('half').checked?4:0);
- $('cacheRow').style.display=preset>=8&&preset<=11?'flex':'none';
+ $('cacheRow').style.display=isAlmanac?'flex':'none';$('festRow').style.display=isAlmanac?'flex':'none';
  $('styleRow').style.display=month||picture?'none':'flex';
  $('lines').hidden=month||picture||free;$('options').hidden=month||(preset>=12&&!picture);
  $('options').querySelector('summary').textContent=picture?'选择图片与调整效果':'调整位置和底图';
@@ -607,11 +723,11 @@ function draw(){
  $('write').textContent=picture?'写入图片':'写入钟面并校时';
  $('hrs').parentNode.style.display=month||picture?'none':'flex';
  $('note').textContent=(month?'今天红底白字。':'')+(preset===4?'原版隐藏温度。':'右上角为价签芯片温度，全刷时更新。预览显示占位符。');
- if(preset>=8&&preset<=11)$('note').textContent='离线历法 · 需新版固件。按北京时间日期换节，月相为估算，节日当天自动显示。';
+ if(preset>=8&&preset<=11)$('note').textContent='离线历法 · 节日表由网页经 NFC 注入（最多 40 条）。节气按北京时间日期切换，月相为估算。';
  if(preset>=12)$('note').textContent='海报文字可编辑，时间与日期自动更新。';
  if(free)$('note').textContent='时间和日期可独立拖动、缩放、旋转。尺寸按屏幕自动限制。需要新版固件。';
  if(picture)$('note').textContent='仅显示图片，需支持纯图片模式的新固件。按压缩大小分包，最多碰 8 次。';
- queue=[];const x=+$('cx').value,y=+$('cy').value,dy=+$('date').value,h=$('hrs').checked;
+ queue=[];const x=+$('cx').value,y=+$('cy').value,dy=+$('date').value,h=$('hrs').checked,fset=isAlmanac?$('fest').value:'';
  c.fillStyle='white';c.fillRect(0,0,face.width,face.height);paint(c);
  const ty=y===16&&(dy===255||dy<y||dy>=y+43)?y+3:y;
  const showTemp=preset!==4&&(y>=16||x+119<=166);
@@ -636,7 +752,7 @@ function draw(){
   [21,21,22,23].forEach((id,n)=>{for(let j=0;j<15;j++)for(let k=0;k<9;k++)if(font[15*id+j]&(8192>>k))c.fillRect(175+9*n+k,j,1,1)})
  }
  if(preset>=8&&preset<=11){
-  almanac(now,preset);
+  almanac(now,preset,fset);
   if(preset<10){
    c.fillStyle=ink[1];digit(7,19,Math.floor(hh/10));digit(35,19,hh%10);
    c.fillStyle=ink[0];c.fillRect(65,29,4,4);c.fillRect(65,45,4,4);digit(74,19,Math.floor(mm/10));digit(102,19,mm%10)
@@ -655,7 +771,17 @@ function draw(){
  try{
   if(picture&&!art)throw Error('请先选择图片');
   if(layout?.conflict)throw Error('时间和日期重叠，请拖开或缩小');
-  queue=free?parts(b,r,...layout.t.meta,h,flags,false,layout.extra):parts(b,r,x,y,dy,!picture&&(month||h),flags,$('preloaded').checked);$('progress').textContent=queue.length===1?'1 包 · 碰一次':'共 '+queue.length+' 包 · 每包碰一次';
+  if(free)queue=parts(b,r,...layout.t.meta,h,flags,false,layout.extra);
+  else {
+   const blob=isAlmanac?festivalBlob(fset):null;
+   queue=parts(b,r,x,y,dy,!picture&&(month||h),flags,$('preloaded').checked,isAlmanac&&blob.length<=499?blob:[]);
+   if(blob&&blob.length>499){
+    const n=Math.ceil(blob.length/696);
+    if(n>3)throw Error('节日资源超过 3 包');
+    for(let i=0;i<n;i++){const a=new Uint8Array(700);a[0]=0x52;a[1]=i;a[2]=n;a.set(blob.subarray(i*696,(i+1)*696),4);a.kind=3;queue.push(a)}
+   }
+  }
+  $('progress').textContent=queue.length===1?'1 包 · 碰一次':'共 '+queue.length+' 包 · 每包碰一次';
   if(!mode)$('write').disabled=false;
  }catch(e){$('progress').textContent=e.message;$('write').disabled=true}
 }
@@ -683,7 +809,7 @@ $('preset').onchange=()=>{defaults();if([2,16].includes($('preset').selectedInde
 function draft(){
  let data='';
  if(art)data=cropArt($('dither').value==='ink'?4:1).toDataURL();
- return JSON.stringify({layout:layoutIds.map(id=>$(id).value),positions:objects.map(o=>[o.x,o.y]),preset:$('preset').selectedIndex,weight:$('weight').selectedIndex,half:$('half').checked,txt:fields.map(([f,s])=>[f.value,s.selectedIndex]),x:$('cx').value,y:$('cy').value,date:$('date').value,hrs:$('hrs').checked,line:$('line').checked,fit:$('fit').value,dither:$('dither').value,panX:50,panY:50,zoom:100,bright:$('bright').value,redAmt:$('redAmt').value,detail:$('inkDetail').value,shade:$('inkShade').value,data})
+ return JSON.stringify({layout:layoutIds.map(id=>$(id).value),positions:objects.map(o=>[o.x,o.y]),preset:$('preset').selectedIndex,weight:$('weight').selectedIndex,half:$('half').checked,txt:fields.map(([f,s])=>[f.value,s.selectedIndex]),x:$('cx').value,y:$('cy').value,date:$('date').value,fest:$('fest').value,hrs:$('hrs').checked,line:$('line').checked,fit:$('fit').value,dither:$('dither').value,panX:50,panY:50,zoom:100,bright:$('bright').value,redAmt:$('redAmt').value,detail:$('inkDetail').value,shade:$('inkShade').value,data})
 }
 $('save').onclick=()=>{
  try{const s=draft();if(window.GuTag)GuTag.save(s);else localStorage.setItem('gu440-draft',s);statusEl.textContent='草稿已留在这台设备上。'}
@@ -694,7 +820,7 @@ $('load').onclick=async()=>{
   const d=JSON.parse(window.GuTag?GuTag.load():localStorage.getItem('gu440-draft'));
   if(!d)throw Error();
   if(d.data){const img=new Image();img.src=d.data;await img.decode();art=img}else art=null;
-  $('preset').selectedIndex=d.preset;defaults();
+  $('preset').selectedIndex=d.preset;defaults();if(d.fest&&festivalSets[d.fest])$('fest').value=d.fest;
   if(d.layout){layoutIds.forEach((id,i)=>{if(id.endsWith('Scale'))$(id).max=14;$(id).value=d.layout[i]});
    d.positions.forEach(([x,y],i)=>Object.assign(objects[i],{x,y}))}
   $('weight').selectedIndex=d.weight??$('weight').selectedIndex;$('half').checked=d.half??$('half').checked;fields.forEach(([f,s],i)=>{f.value=d.txt[i][0];s.selectedIndex=d.txt[i][1]});
@@ -727,7 +853,7 @@ async function start(sync){
  if(!jobs.length){statusEl.textContent='请先检查画布位置。';return}
  let index=0,lastWritten=-1,serial='',busy=false,retrySame=false,missCount=0,replaceOnce='';
  const reader=new NDEFReader(),ctrl=new AbortController();ac=ctrl;const signal=ctrl.signal;
- const sameBody=(p,body)=>p&&p.index<jobs.length&&jobs[p.index].every((v,k)=>p.body[k]===v);
+ const sameBody=(p,body)=>p&&p.kind===(body==null?2:(body.kind||2))&&p.index<jobs.length&&jobs[p.index].every((v,k)=>p.body[k]===v);
  const showRecovery=show=>{$('retry').hidden=$('restart').hidden=sync||!show};
  txCtrl={
   replaceTag(){
@@ -747,7 +873,7 @@ async function start(sync){
   }
  };
  lock(1);statusEl.textContent='请碰一下目标价签';
- reader.onreadingerror=()=>statusEl.textContent='读取失败，请移开后重新贴近（同一包可自动重试）';
+ reader.onreadingerror=()=>statusEl.textContent='读取失败：如仍贴着可稍等自动继续，或移开后重新贴近（同一包可自动重试）';
  reader.onreading=async e=>{
   if(busy||signal.aborted)return;
   busy=true;
@@ -775,7 +901,7 @@ async function start(sync){
      if(!p.ack){
       if(lastWritten===p.index){
        showRecovery(true);
-       statusEl.textContent='第 '+(p.index+1)+' / '+jobs.length+' 包还没被价签确认，请移开约 4 秒再碰。\n若长期无响应，可点「重发当前包」或「从第 1 包重发」。';
+       statusEl.textContent='第 '+(p.index+1)+' / '+jobs.length+' 包还没被价签确认，请移开约 1 秒再碰。\n若长期无响应，可点「重发当前包」或「从第 1 包重发」。';
        return;
       }
       index=p.index;
@@ -797,11 +923,11 @@ async function start(sync){
      retrySame=true;missCount=0;
     }
    }
-   const data=message(sync?8:index,jobs[index]);
+   const data=message(sync?8:index,jobs[index],undefined,jobs[index].kind||2);
    const label=sync?'校时':(index+1)+' / '+jobs.length;
    statusEl.textContent='正在写入第 '+label+' 包，请紧贴天线保持不动…';
    let writeOk=false,lastErr=null;
-   for(let attempt=0;attempt<2;attempt++){
+   for(let attempt=0;attempt<3;attempt++){
     if(signal.aborted)return;
     try{
      await reader.write({records:[{recordType:'mime',mediaType:mime,data}]},{signal,overwrite:true});
@@ -809,10 +935,10 @@ async function start(sync){
     }catch(writeErr){
      lastErr=writeErr;
      if(signal.aborted)return;
-     // Retry once in place for transient RF dips or NT3H2111 I2C busy locks.
-     if(!foreign&&attempt===0&&/io error|notreadable|network/i.test(String(writeErr.message||writeErr.name))){
+     // Retry up to twice in place for transient RF dips or NT3H2111 I2C busy locks.
+     if(!foreign&&attempt<2&&/io error|notreadable|network/i.test(String(writeErr.message||writeErr.name))){
       statusEl.textContent='接触抖动，正在原地重试第 '+label+' 包，请保持不动…';
-      await new Promise(res=>setTimeout(res,150));
+      await new Promise(res=>setTimeout(res,150+attempt*150));
       continue;
      }
      break;
@@ -835,7 +961,7 @@ async function start(sync){
    lastWritten=index;retrySame=false;missCount=0;
    if(index+1===jobs.length){finish(sync?'校时数据已写入，请移开手机。':'最后一包已写入，请移开手机，等价签完成全刷。');return}
    showRecovery(true);
-   statusEl.textContent='已写 '+(index+1)+' / '+jobs.length+' 包。请移开约 4 秒，再碰一次继续。';
+   statusEl.textContent='已写 '+(index+1)+' / '+jobs.length+' 包。移开约 1 秒后再碰，或保持贴着等它自动继续。';
   }catch(err){if(!signal.aborted){showRecovery(lastWritten>=0);statusEl.textContent=err.message+' · 请移开再碰或点下方按钮'}}
   finally{busy=false}
  };

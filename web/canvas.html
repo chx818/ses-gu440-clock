@@ -27,6 +27,7 @@ figure.vertical{width:min(100%,220px,24vh);margin:auto;padding:0;border-radius:0
 <section><label>日期 <input type="range" id="dateScale" min="4" max="14" value="8"><span id="dateSize"></span></label><select aria-label="日期旋转" id="dateTurn"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select><select aria-label="日期位置" id="dock"><option value="top">置顶</option><option value="bottom">置底</option><option value="free">自由拖动</option><option value="hide">隐藏</option></select></section>
 </div>
 <section id="styleRow"><label>数字<select id="weight"><option>粗体</option><option>细体</option></select></label><label><input type="checkbox" id="half">12 小时制</label></section>
+<section id="festRow" style="display:none"><label>地区与节日 <select id="fest"></select></label></section>
 <label id="cacheRow" style="display:none"><input id="preloaded" type="checkbox" checked>使用 CC2510 预装历法，一碰切换。EFR32 或未预装的旧板请取消勾选。</label>
 <div id="lines"></div>
 <small id="note">右上角由价签读取芯片温度，随全刷更新。预览用虚线占位。</small>
@@ -46,7 +47,7 @@ figure.vertical{width:min(100%,220px,24vh);margin:auto;padding:0;border-radius:0
 <section><button id="write" class="primary">写入钟面并校时</button><button id="sync">只校时</button></section>
 <section id="txActions"><button hidden id="replaceTag">覆盖此标签的旧内容</button><button hidden id="retry">重发当前包</button><button hidden id="restart">从第 1 包重发</button><button hidden id="cancel">结束传输</button></section>
 <output id="status" aria-live="polite"></output>
-<small>只靠近已刷画布版的价签。写入会覆盖 NFC 上的内容。每包碰一次，中间移开约 4 秒。最后一包写完即可移开。只校时会调用 Flash 中的钟面。</small>
+<small>只靠近已刷画布版的价签。写入会覆盖 NFC 上的内容。每包碰一次：移开约 1 秒价签确认后再碰下一包；部分手机保持贴着也会自动续包。最后一包写完即可移开。只校时会调用 Flash 中的钟面。</small>
 </main>
 <script src="lunar.js"></script>
 <script src="sky.js"></script>
@@ -55,7 +56,7 @@ figure.vertical{width:min(100%,220px,24vh);margin:auto;padding:0;border-radius:0
 <script src="codec.js"></script>
 <script>
 const font=/*CALENDAR*/[0,0,0,3584,4352,4864,5376,5376,6400,4352,3584,0,0,0,0,0,0,0,1024,7168,1024,1024,1024,1024,1024,7936,0,0,0,0,0,0,0,3584,4352,256,512,1024,2048,4096,7936,0,0,0,0,0,0,0,3584,4352,256,1536,256,256,4352,3584,0,0,0,0,0,0,0,1536,2560,2560,4608,4608,7936,512,512,0,0,0,0,0,0,0,7936,4096,4096,7680,256,256,4352,3584,0,0,0,0,0,0,0,3584,4352,4096,7680,4352,4352,4352,3584,0,0,0,0,0,0,0,7936,256,256,512,512,1024,1024,1024,0,0,0,0,0,0,0,3584,4352,4352,3584,4352,4352,4352,3584,0,0,0,0,0,0,0,3584,4352,4352,4352,3840,256,4352,3584,0,0,0,0,0,0,1024,2044,2112,4160,2040,1088,1088,8188,64,64,64,0,0,0,0,2040,1032,1032,2040,1032,1032,2040,1032,2056,2056,4152,0,0,0,0,4088,2056,2056,2056,2056,4088,2056,2056,2056,2056,4088,0,0,0,0,4088,2056,4088,2056,4088,2176,4088,4224,4088,128,8188,0,0,0,0,2364,8100,2340,3900,2340,3876,2364,8100,36,2372,4236,0,0,0,0,0,0,0,0,0,8188,0,0,0,0,0,0,0,0,0,0,4088,0,0,0,0,0,0,0,8188,0,0,0,0,0,4088,0,0,0,0,2032,0,0,0,0,8188,0,0,0,0,8188,4644,4644,4644,4644,4644,5180,6148,4100,4100,8188,0,0,0,0,4088,256,256,256,4080,528,528,528,1040,1040,8188,0,0,0,0,256,128,0,8188,0,0,1040,1032,2056,2052,4100,0,0,0,0,0,0,0,0,0,7936,0,0,0,0,0,0,0,0,0,1536,2304,2304,1536,0,0,0,0,0,0,0,0,0,0,0,0,3584,4352,4096,4096,4096,4096,4352,3584,0,0,0,0];
-const $=id=>document.getElementById(id),face=$('face');let c=face.getContext('2d',{willReadFrequently:true});
+const $=id=>document.getElementById(id),face=$('face');$('fest').innerHTML=Object.entries(festivalSets).map(([k,v])=>'<option value="'+k+'">'+v.label+'</option>').join('');let c=face.getContext('2d',{willReadFrequently:true});
 const ink=['#141414','#bd201d'],statusEl=$('status'),mime='application/x-gu440';
 let art=null,queue=[],last='',drag=null,mode=0;
 if(window.GuTag)$('art').accept='image/*';
@@ -288,13 +289,13 @@ function monthGrid(now,wide,extra=false){
 function draw(){
  $('inkRow').style.display=$('dither').value==='ink'?'flex':'none';
  if(inkCache&&inkCache.art!==art)inkCache=null;
- const preset=$('preset').selectedIndex,month=preset>=6&&preset<12,picture=preset===16,free=preset===2;
+ const preset=$('preset').selectedIndex,month=preset>=6&&preset<12,isAlmanac=preset>=8&&preset<=11,picture=preset===16,free=preset===2;
  $('orientRow').style.display=free||picture?'flex':'none';$('layers').hidden=!free;
  orient((picture||free)&&$('portrait').value==='1');
  $('dimensions').textContent='GU440　'+face.width+' × '+face.height;
  const layout=free?freeData():null;
  const flags=picture?128:month?[8,16,88,120,72,104][preset-6]:(free?160:preset===4?32:0)|($('weight').selectedIndex*2)|($('half').checked?4:0);
- $('cacheRow').style.display=preset>=8&&preset<=11?'flex':'none';
+ $('cacheRow').style.display=isAlmanac?'flex':'none';$('festRow').style.display=isAlmanac?'flex':'none';
  $('styleRow').style.display=month||picture?'none':'flex';
  $('lines').hidden=month||picture||free;$('options').hidden=month||(preset>=12&&!picture);
  $('options').querySelector('summary').textContent=picture?'选择图片与调整效果':'调整位置和底图';
@@ -304,11 +305,11 @@ function draw(){
  $('write').textContent=picture?'写入图片':'写入钟面并校时';
  $('hrs').parentNode.style.display=month||picture?'none':'flex';
  $('note').textContent=(month?'今天红底白字。':'')+(preset===4?'原版隐藏温度。':'右上角为价签芯片温度，全刷时更新。预览显示占位符。');
- if(preset>=8&&preset<=11)$('note').textContent='离线历法 · 需新版固件。按北京时间日期换节，月相为估算，节日当天自动显示。';
+ if(preset>=8&&preset<=11)$('note').textContent='离线历法 · 节日表由网页经 NFC 注入（最多 40 条）。节气按北京时间日期切换，月相为估算。';
  if(preset>=12)$('note').textContent='海报文字可编辑，时间与日期自动更新。';
  if(free)$('note').textContent='时间和日期可独立拖动、缩放、旋转。尺寸按屏幕自动限制。需要新版固件。';
  if(picture)$('note').textContent='仅显示图片，需支持纯图片模式的新固件。按压缩大小分包，最多碰 8 次。';
- queue=[];const x=+$('cx').value,y=+$('cy').value,dy=+$('date').value,h=$('hrs').checked;
+ queue=[];const x=+$('cx').value,y=+$('cy').value,dy=+$('date').value,h=$('hrs').checked,fset=isAlmanac?$('fest').value:'';
  c.fillStyle='white';c.fillRect(0,0,face.width,face.height);paint(c);
  const ty=y===16&&(dy===255||dy<y||dy>=y+43)?y+3:y;
  const showTemp=preset!==4&&(y>=16||x+119<=166);
@@ -333,7 +334,7 @@ function draw(){
   [21,21,22,23].forEach((id,n)=>{for(let j=0;j<15;j++)for(let k=0;k<9;k++)if(font[15*id+j]&(8192>>k))c.fillRect(175+9*n+k,j,1,1)})
  }
  if(preset>=8&&preset<=11){
-  almanac(now,preset);
+  almanac(now,preset,fset);
   if(preset<10){
    c.fillStyle=ink[1];digit(7,19,Math.floor(hh/10));digit(35,19,hh%10);
    c.fillStyle=ink[0];c.fillRect(65,29,4,4);c.fillRect(65,45,4,4);digit(74,19,Math.floor(mm/10));digit(102,19,mm%10)
@@ -352,7 +353,17 @@ function draw(){
  try{
   if(picture&&!art)throw Error('请先选择图片');
   if(layout?.conflict)throw Error('时间和日期重叠，请拖开或缩小');
-  queue=free?parts(b,r,...layout.t.meta,h,flags,false,layout.extra):parts(b,r,x,y,dy,!picture&&(month||h),flags,$('preloaded').checked);$('progress').textContent=queue.length===1?'1 包 · 碰一次':'共 '+queue.length+' 包 · 每包碰一次';
+  if(free)queue=parts(b,r,...layout.t.meta,h,flags,false,layout.extra);
+  else {
+   const blob=isAlmanac?festivalBlob(fset):null;
+   queue=parts(b,r,x,y,dy,!picture&&(month||h),flags,$('preloaded').checked,isAlmanac&&blob.length<=499?blob:[]);
+   if(blob&&blob.length>499){
+    const n=Math.ceil(blob.length/696);
+    if(n>3)throw Error('节日资源超过 3 包');
+    for(let i=0;i<n;i++){const a=new Uint8Array(700);a[0]=0x52;a[1]=i;a[2]=n;a.set(blob.subarray(i*696,(i+1)*696),4);a.kind=3;queue.push(a)}
+   }
+  }
+  $('progress').textContent=queue.length===1?'1 包 · 碰一次':'共 '+queue.length+' 包 · 每包碰一次';
   if(!mode)$('write').disabled=false;
  }catch(e){$('progress').textContent=e.message;$('write').disabled=true}
 }
@@ -380,7 +391,7 @@ $('preset').onchange=()=>{defaults();if([2,16].includes($('preset').selectedInde
 function draft(){
  let data='';
  if(art)data=cropArt($('dither').value==='ink'?4:1).toDataURL();
- return JSON.stringify({layout:layoutIds.map(id=>$(id).value),positions:objects.map(o=>[o.x,o.y]),preset:$('preset').selectedIndex,weight:$('weight').selectedIndex,half:$('half').checked,txt:fields.map(([f,s])=>[f.value,s.selectedIndex]),x:$('cx').value,y:$('cy').value,date:$('date').value,hrs:$('hrs').checked,line:$('line').checked,fit:$('fit').value,dither:$('dither').value,panX:50,panY:50,zoom:100,bright:$('bright').value,redAmt:$('redAmt').value,detail:$('inkDetail').value,shade:$('inkShade').value,data})
+ return JSON.stringify({layout:layoutIds.map(id=>$(id).value),positions:objects.map(o=>[o.x,o.y]),preset:$('preset').selectedIndex,weight:$('weight').selectedIndex,half:$('half').checked,txt:fields.map(([f,s])=>[f.value,s.selectedIndex]),x:$('cx').value,y:$('cy').value,date:$('date').value,fest:$('fest').value,hrs:$('hrs').checked,line:$('line').checked,fit:$('fit').value,dither:$('dither').value,panX:50,panY:50,zoom:100,bright:$('bright').value,redAmt:$('redAmt').value,detail:$('inkDetail').value,shade:$('inkShade').value,data})
 }
 $('save').onclick=()=>{
  try{const s=draft();if(window.GuTag)GuTag.save(s);else localStorage.setItem('gu440-draft',s);statusEl.textContent='草稿已留在这台设备上。'}
@@ -391,7 +402,7 @@ $('load').onclick=async()=>{
   const d=JSON.parse(window.GuTag?GuTag.load():localStorage.getItem('gu440-draft'));
   if(!d)throw Error();
   if(d.data){const img=new Image();img.src=d.data;await img.decode();art=img}else art=null;
-  $('preset').selectedIndex=d.preset;defaults();
+  $('preset').selectedIndex=d.preset;defaults();if(d.fest&&festivalSets[d.fest])$('fest').value=d.fest;
   if(d.layout){layoutIds.forEach((id,i)=>{if(id.endsWith('Scale'))$(id).max=14;$(id).value=d.layout[i]});
    d.positions.forEach(([x,y],i)=>Object.assign(objects[i],{x,y}))}
   $('weight').selectedIndex=d.weight??$('weight').selectedIndex;$('half').checked=d.half??$('half').checked;fields.forEach(([f,s],i)=>{f.value=d.txt[i][0];s.selectedIndex=d.txt[i][1]});
@@ -424,7 +435,7 @@ async function start(sync){
  if(!jobs.length){statusEl.textContent='请先检查画布位置。';return}
  let index=0,lastWritten=-1,serial='',busy=false,retrySame=false,missCount=0,replaceOnce='';
  const reader=new NDEFReader(),ctrl=new AbortController();ac=ctrl;const signal=ctrl.signal;
- const sameBody=(p,body)=>p&&p.index<jobs.length&&jobs[p.index].every((v,k)=>p.body[k]===v);
+ const sameBody=(p,body)=>p&&p.kind===(body==null?2:(body.kind||2))&&p.index<jobs.length&&jobs[p.index].every((v,k)=>p.body[k]===v);
  const showRecovery=show=>{$('retry').hidden=$('restart').hidden=sync||!show};
  txCtrl={
   replaceTag(){
@@ -444,7 +455,7 @@ async function start(sync){
   }
  };
  lock(1);statusEl.textContent='请碰一下目标价签';
- reader.onreadingerror=()=>statusEl.textContent='读取失败，请移开后重新贴近（同一包可自动重试）';
+ reader.onreadingerror=()=>statusEl.textContent='读取失败：如仍贴着可稍等自动继续，或移开后重新贴近（同一包可自动重试）';
  reader.onreading=async e=>{
   if(busy||signal.aborted)return;
   busy=true;
@@ -472,7 +483,7 @@ async function start(sync){
      if(!p.ack){
       if(lastWritten===p.index){
        showRecovery(true);
-       statusEl.textContent='第 '+(p.index+1)+' / '+jobs.length+' 包还没被价签确认，请移开约 4 秒再碰。\n若长期无响应，可点「重发当前包」或「从第 1 包重发」。';
+       statusEl.textContent='第 '+(p.index+1)+' / '+jobs.length+' 包还没被价签确认，请移开约 1 秒再碰。\n若长期无响应，可点「重发当前包」或「从第 1 包重发」。';
        return;
       }
       index=p.index;
@@ -494,11 +505,11 @@ async function start(sync){
      retrySame=true;missCount=0;
     }
    }
-   const data=message(sync?8:index,jobs[index]);
+   const data=message(sync?8:index,jobs[index],undefined,jobs[index].kind||2);
    const label=sync?'校时':(index+1)+' / '+jobs.length;
    statusEl.textContent='正在写入第 '+label+' 包，请紧贴天线保持不动…';
    let writeOk=false,lastErr=null;
-   for(let attempt=0;attempt<2;attempt++){
+   for(let attempt=0;attempt<3;attempt++){
     if(signal.aborted)return;
     try{
      await reader.write({records:[{recordType:'mime',mediaType:mime,data}]},{signal,overwrite:true});
@@ -506,10 +517,10 @@ async function start(sync){
     }catch(writeErr){
      lastErr=writeErr;
      if(signal.aborted)return;
-     // Retry once in place for transient RF dips or NT3H2111 I2C busy locks.
-     if(!foreign&&attempt===0&&/io error|notreadable|network/i.test(String(writeErr.message||writeErr.name))){
+     // Retry up to twice in place for transient RF dips or NT3H2111 I2C busy locks.
+     if(!foreign&&attempt<2&&/io error|notreadable|network/i.test(String(writeErr.message||writeErr.name))){
       statusEl.textContent='接触抖动，正在原地重试第 '+label+' 包，请保持不动…';
-      await new Promise(res=>setTimeout(res,150));
+      await new Promise(res=>setTimeout(res,150+attempt*150));
       continue;
      }
      break;
@@ -532,7 +543,7 @@ async function start(sync){
    lastWritten=index;retrySame=false;missCount=0;
    if(index+1===jobs.length){finish(sync?'校时数据已写入，请移开手机。':'最后一包已写入，请移开手机，等价签完成全刷。');return}
    showRecovery(true);
-   statusEl.textContent='已写 '+(index+1)+' / '+jobs.length+' 包。请移开约 4 秒，再碰一次继续。';
+   statusEl.textContent='已写 '+(index+1)+' / '+jobs.length+' 包。移开约 1 秒后再碰，或保持贴着等它自动继续。';
   }catch(err){if(!signal.aborted){showRecovery(lastWritten>=0);statusEl.textContent=err.message+' · 请移开再碰或点下方按钮'}}
   finally{busy=false}
  };

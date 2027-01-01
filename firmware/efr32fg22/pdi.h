@@ -1,6 +1,6 @@
 #include "render.h"
 static void shift(uint8_t v){
-    for(unsigned b=0;b<8;b++){
+    for(uint8_t b=0;b<8;b++){
 #ifdef __SDCC
         P0_3=(v&128)!=0;P0_5=1;v<<=1;P0_5=0;
 #else

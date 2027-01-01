@@ -3,7 +3,18 @@
 #define SLOT_B 0x6000u
 #define PART 690u
 #define DATA_START 256u
-static __xdata uint8_t active[16], work[16], check[16];
+// Festival resource blob injected in the final canvas chunk's padding.
+#define CONFIG_OFF 0x1700u
+#define FEST_REC 50u
+#define FEST_BYTES 499u
+#ifdef __SDCC
+// PM2 keeps XDATA 0xF000-0xFDA1 only (0xFDA2-0xFEFF is lost). active and
+// geom must survive sleep; work/check are scratch and go to the linker XSEG.
+static __xdata __at(0xF2C0) uint8_t active[16];
+#else
+static __xdata uint8_t active[16];
+#endif
+static __xdata uint8_t work[16], check[16];
 static uint16_t slot;
 static uint8_t custom, storage_ok;
 #ifdef RFRTX023L
@@ -94,7 +105,11 @@ static uint8_t mark(uint16_t a) {
 #endif
 // Free layout: physical anchor and transform in header, date anchor/transform
 // and inclusive minute bounds after the red plane. 5512 + 7 fits 8 packets.
+#ifdef __SDCC
+static __xdata __at(0xF2D0) uint8_t geom[7];
+#else
 static __xdata uint8_t geom[7];
+#endif
 static uint8_t free_layout(void){return custom && (active[13]&0xe0)==0xa0;}
 static uint8_t layout_ok(const __xdata uint8_t *p) {
     if((p[7]&0xf8)==0xa0)return word(p)>0 && word(p)<=2756 &&
@@ -183,14 +198,42 @@ static uint8_t matches(const __xdata uint8_t *h,const __xdata uint8_t *p) {
     for(i=0;i<10;i++) if(h[i+4]!=p[i]) return 0;
     return 1;
 }
-// 0 reject, 1 staged, 2 committed. Retry of a part is idempotent.
+// The final almanac chunk carries the festival blob in body bytes 201..699.
+static uint8_t save_fest(uint16_t a) {
+    if(frame[240]!='F') return 1;
+    return nor_write(a+CONFIG_OFF,frame+240,FEST_BYTES);
+}
+#ifndef FIELD_KEEP_POLL
+#ifdef RFRTX023L
+static uint8_t save_resource(void) { return 0; }
+#else
+static uint8_t save_resource(void) {
+    uint16_t off=CONFIG_OFF;
+    if(frame[39]!='R'||!slot||frame[40]>=frame[41]||frame[41]>3)return 0;
+    if(frame[40]==1)off+=696u;else if(frame[40]==2)off+=1392u;
+    else {
+        nor_cmd(6); nor_end(); nor_address(0x20,slot+0x1000u); nor_end();
+        if(!nor_wait())return 0;
+    }
+    uint8_t ok=nor_write(slot+off,frame+43,696u);
+    // Re-render only after the whole resource blob is present, so intermediate
+    // taps stay responsive and cannot start a refresh with a partial table.
+    if(ok && frame[40]+1==frame[41]) dirty=1;
+    return ok;
+}
+#endif
+#endif
+// 0 reject, 1 staged, 2 committed. Retrying a staged part is idempotent;
+// a committed packet is skipped by its ACK bit (restart at part 0 if ACK was lost).
 static uint8_t stage_part(uint8_t part,const __xdata uint8_t *p) {
+#ifndef FIELD_KEEP_POLL
+    if(p[0]=='R') return save_resource();
+#endif
     uint16_t a=slot==SLOT_A?SLOT_B:SLOT_A,n,off,c,i;
     if(part==8) { custom=slot!=0; return 2; }
     if(part>7 || !layout_ok(p+2)) return 0;
     n=word(p+2)+word(p+4); off=part*PART;
     if(off>=n) return 0;
-    if(slot && matches(active,p)) { if(off+PART<n) return 1; custom=1; return 2; }
     read_header(a);
     if(!part && (!matches(work,p) || marked(a+32) || crc16(work,14)!=word(work+14))) {
         if(!nor_reset(a)) return 0;
@@ -206,6 +249,7 @@ static uint8_t stage_part(uint8_t part,const __xdata uint8_t *p) {
     }
     if(off+PART<n) return 1;
     if(!valid_slot(a) || !mark(a+32)) return 0;
+    if(!save_fest(a)) return 0;
     activate(a); return 2;
 }
 static uint8_t canvas_plane(uint8_t color) {

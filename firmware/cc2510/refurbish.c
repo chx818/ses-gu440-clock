@@ -4,7 +4,7 @@
 #define PRELOAD_IMAGE
 #include "preload.h"
 static volatile __xdata __at(0xf000) uint8_t request[8];
-static volatile __xdata __at(0xfe80) uint8_t result[32];
+static volatile __xdata __at(0xf2e0) uint8_t result[32];
 static void oscillator(void) {
     SLEEP &= ~4;
     CLKCON=0x80;

@@ -1,6 +1,6 @@
 // 213 JS0E1. Each group contains repeat count and six level/duration pairs.
-static void js_wave(unsigned r,unsigned reverse){
-    unsigned level=r==0x22?128:r==0x23?64:0;
+static void js_wave(uint8_t r,uint8_t reverse){
+    uint8_t level=r==0x22?128:r==0x23?64:0;
     if(reverse && level)level^=192;
     cmd(r);CS=0;
 #if defined(JS0C1_WAVE) || defined(PANEL_AUTO)
@@ -9,27 +9,27 @@ static void js_wave(unsigned r,unsigned reverse){
 #endif
     // SE2213JS0C1 OTP: 80-byte stride, 8-byte groups (repeat, levels, 6 durations).
 #ifdef JS_CLEAN
-    unsigned other=level?level^192:0;
-    for(unsigned t=2;t<=4;t+=2){
+    uint8_t other=level?level^192:0;
+    for(uint8_t t=2;t<=4;t+=2){
         shift(1);shift(other|(level>>2)|(other>>4)|(level>>6));
         shift(t);shift(t);shift(t);shift(t);shift(1);shift(1);
     }
     shift(1);shift(level);shift(50);
-    unsigned start=24;
+    uint8_t start=24;
 #else
     shift(1);shift(level);shift(32);
-    unsigned start=8;
+    uint8_t start=8;
 #endif
-    for(unsigned j=0;j<5;j++)shift(1);
-    for(unsigned j=start;j<80;j++)shift(0);
+    for(uint8_t j=0;j<5;j++)shift(1);
+    for(uint8_t j=start;j<80;j++)shift(0);
 #ifdef PANEL_AUTO
     }else{
 #endif
 #endif
 #ifndef JS0C1_WAVE
 #ifdef JS_CLEAN
-    unsigned opposite=level?level^192:0;
-    for(unsigned d=2;d<=4;d+=2){
+    uint8_t opposite=level?level^192:0;
+    for(uint8_t d=2;d<=4;d+=2){
         shift(1);
         shift(opposite|d);shift(level|d);
         shift(opposite|d);shift(level|d);
@@ -41,18 +41,18 @@ static void js_wave(unsigned r,unsigned reverse){
 #endif
     shift(1);shift(1);shift(1);
 #ifdef JS_CLEAN
-    unsigned start=21;
+    uint8_t start=21;
 #else
-    unsigned start=7;
+    uint8_t start=7;
 #endif
-    for(unsigned i=start;i<56;i++)shift(i%7==0?1:0);
+    for(uint8_t i=start;i<56;i++)shift(i%7==0?1:0);
 #endif
 #ifdef PANEL_AUTO
     }
 #endif
     CS=1;
 }
-static void js_plane(unsigned bank,unsigned minute){
+static void js_plane(uint8_t bank,uint8_t minute){
     clear_plane();moving=1;
     digit(74,minute/10);digit(102,minute%10);
     moving=0;
@@ -73,13 +73,13 @@ static int js_refresh(uint8_t minute){
     cmd(0);CS=0;shift(0xff);shift(0x8f);CS=1;
     cmd(0x50);spi(7);
     delay(160);
-    for(unsigned r=0x20;r<=0x24;r++)js_wave(r,0);
+    for(uint8_t r=0x20;r<=0x24;r++)js_wave(r,0);
     js_plane(0x10,shown);
     js_plane(0x13,minute);
     cmd(4);spi(0);
     if(!wait_ready(1))goto off;
     cmd(0x12);spi(0);
-    for(unsigned n=0;BUSY && n<100;n++)delay(1);
+    for(uint8_t n=0;BUSY && n<100;n++)delay(1);
 #ifdef __SDCC
     unsigned ms=0;
     while(!BUSY && ms<4000){delay(1);++ms;}

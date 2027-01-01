@@ -5,7 +5,7 @@
 每种主控各有一份 `auto.bin`。启动时用 0xA2 读两次面板前 160 字节，检查分辨率、表头及重复间距。只在两次完全一致并匹配已知布局时启用 56 或 80 字节差分波形。未知布局只走 JS 三色全刷。日志第 24、25 字节（从 0 开始）分别是两次读取的差异掩码、布局长度（0、56 或 80）。读取不改写 OTP。CC2510 同一镜像已在 JS0E1（56）和 JS0C1（80）实测自动选表与换分。EFR32FG22 自动版待上板。
 
 - **仅适用于 JS 屏。** 已采集一片 FS093 样本，当前自动版不会识别为 JS。FS091、FS093 请继续用 FS 固件。没有把读取失败或全 FF 当作 FS 的依据。
-- 保留画布升级用 `tools/install.ps1 -AutoPanel -Replace`（CC2510）或 `python firmware/efr32fg22/device.py flash --file releases/efr32fg22/auto.bin`。CC2510 空槽直接使用内置五行画面，保留自定义画布双槽；自动版采用 PM0，电池续航待测。
+- 保留画布升级用 `tools/install.ps1 -AutoPanel -Replace`（CC2510）或 `python firmware/efr32fg22/device.py flash --file releases/efr32fg22/auto.bin`。CC2510 空槽直接使用内置五行画面，保留自定义画布双槽；自动版空闲进入 PM2 深睡并由 FD 门控 NFC 轮询（见 [power-and-nfc.zh-CN.md](power-and-nfc.zh-CN.md)），电池续航待测。
 - 翻新擦写用 `ERASE-CC2510-AUTO.cmd` 或 `ERASE-EFR32FG22-AUTO.cmd`，同样会清空画布。构建命令为 `sh firmware/build.sh cc2510 AUTO` 或 `sh firmware/build.sh efr32fg22 AUTO`。
 
 ## 单独修复 CC2510 NFC

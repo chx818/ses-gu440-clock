@@ -14,7 +14,8 @@
 > **快速入口**
 > - **在线网页入口（GitHub Pages，Android Chrome）**：[导航页](https://chx818.github.io/ses-gu440-clock/web/) · [GU440 画布版](https://chx818.github.io/ses-gu440-clock/web/GU440.html) · [旧版便签入口](https://chx818.github.io/ses-gu440-clock/web/legacy/)
 > - **接线、解锁与刷入教程（双平台完整版）**：[docs/FLASHING.zh-CN.md](docs/FLASHING.zh-CN.md)（含 CC2510 `ESP32-S3 CherryDAP` CC-Debug 接线图，以及 EFR32FG22 免 `nRST` DCI 解锁与 SWD 防偷电指南）
-> - **ESP32-S3 CC-Debug 探针**：[ESP32-S3-CherryDAP-cJTAG-SWire](https://github.com/chx818/ESP32-S3-CherryDAP-cJTAG-SWire)（已同步更新 CC-Debug 支持）
+> - **ESP32-S3 CC-Debug 探针**：[ESP32-S3-CherryDAP-cJTAG-SWire](https://github.com/chx818/ESP32-S3-CherryDAP-cJTAG-SWire)（已同步更新 CC-Debug 支持；新固件诊断日志 `logbuf` 迁至 `0xF2E0`，`report` / `refurbish` 回执校验需使用已更新 `REPORT` 指针的探针）
+> - **低功耗与 NFC 门控说明**：[docs/power-and-nfc.zh-CN.md](docs/power-and-nfc.zh-CN.md)（CC2510 PM2 深睡勘误 workaround、安全 XDATA 布局、`FD` 门控与 `rf_guard` 让总线保护）
 > - **EFR32FG22 预编译固件与源码说明**：[releases/efr32fg22/](releases/efr32fg22/README.md) · [firmware/efr32fg22/README.md](firmware/efr32fg22/README.md)
 
 ---
@@ -45,13 +46,14 @@
 
 ## 核心特性
 
-- **NFC 校时与配盘**：硬件本身没有蓝牙，因此直接利用板载 NFC（1K NTAG）配合本机 Sleep Timer 实现校时、表盘切换与底图更新。
+- **NFC 校时、FD 门控与让总线保护**：硬件本身没有蓝牙，因此直接利用板载 NFC（1K NTAG）配合本机 Sleep Timer 实现校时、表盘切换与底图更新。CC2510 默认发布构建启用 **`NT3H2111` `FD`（`P1_1`）严格门控**：有场时零 I²C，离场上升沿中断立即唤醒处理（ACK 提示由 4 秒缩短至 1 秒）；同时内置 `rf_guard`，若手机快速重连使场重新拉低则立即放弃本轮 I²C。德卡 T10 持续载波实测：保持有场 `0/20` ACK，每次掉场 1.5 秒 `20/20` ACK；`FIELD_KEEP_POLL` 仅保留在 `auto-keep.bin` / `canvas-keep.bin` 实验构建中。
+- **CC2510 PM2 深睡与安全内存布局**：默认构建空闲进入 **PM2**（数据手册典型 0.5 µA / 最大 1 µA，相比旧版 PM1 典型 220 µA），集成 TI 勘误 SWRZ014D Issue 1 DMA ch0 workaround 与 `tSLEEPmin` 保护。保持区变量位于 `0xF000–0xFDA1`（`logbuf` 在 `0xF2E0`），XSEG 链接至 `0xF310–0xFDF3`，不再占用 8051 DATA 镜像 `0xFF00–0xFFFF`；实板 µA 电流待万用表实测。
 - **配套单文件 Web NFC 校时与表盘页**：托管 [web/GU440.html](web/GU440.html) 到 HTTPS 后即可用安卓 Chrome 直接校时、选表盘、改文字或绘制底图（支持缝合像素 12 / 正格点黑 16 点阵与本机草稿）。
 - **混合刷新策略（按屏幕家族独立适配）**：
-  - 上电、整点、每天本地 `00:00` 跨日以及 NFC 提交画面时执行三色全刷（FS 约 38～39 s，JS 约 25 s）；
-  - 同小时换分采用黑白差分局刷：**FS 家族**（6 字节波形）实测 **`1.529 s`**，**JS 家族**（`clean.bin` 7 字节波形）实测 **`1.546 s`**（`quick.bin` 极速版 `784 ms`）；
-  - 纯月历模式无分钟刷新，整点更新温度。
-- **2000～2099 离线农历日历**：固件与网页共用同一份压缩月首表，支持周末红字、当日红底白字、干支生肖年（按正月初一切换）与 ISO 周次。
+  - 上电、整点、每天本地 `00:00` 跨日以及 NFC 提交画面时执行三色全刷（FS 约 38～39 s，JS0E1 约 25 s，JS0C1 约 39 s）；
+  - 同小时换分采用黑白差分局刷：**FS 家族**（6 字节波形）实测 **`1.529 s`**，**JS 家族**（`clean.bin` 7 字节波形）实测 **`1.546 s`**（`JS0C1` 80 字节波形实测 **`2.040 s`**，`quick.bin` 极速版 `784 ms`）；
+  - **纯月历模式**无时分显示，已修正为不执行分钟或整点定时刷新，仅在首次显示、NFC 写入/校时与午夜跨日时全刷。
+- **2000～2099 离线农历日历与多国节日注入**：固件与网页共用同一份压缩月首表，支持周末红字、当日红底白字、干支生肖年（按正月初一切换）与 ISO 周次。四款历法模板支持从网页经 NFC 注入节日规则与 24×12 点阵（存储于 W25X10 `slot+0x1700`）：预设中国综合 **27 条**、中国全量 **40 条**、美国 **16 条**、日本 **15 条**、仅公历、仅农历（8 个内置传统节日）或关闭。CC2510 严格构建支持 ≤9 条内嵌及 10～40 条 `47 03` 资源分包（第 0 包自动擦除 `+0x1000` 配置扇区）；`EFR32FG22` 与 `auto-keep` / `canvas-keep` 暂只支持 ≤9 条内嵌包。
 - **片内温度显示**：CC2510 读取 12 位 ADC 通道 14、EFR32FG22 读取片内 EMU 温度（均未做单点校准，可能高于室温，仅供参考），随全刷更新；可选「原版 · 无温度」布局隐藏，自由画布时钟置于右上角时优先显示时钟。
 - **自动走时与漂移补偿**：CC2510 使用 26 MHz 晶振校准低频 RC + Sleep Timer，EFR32FG22 使用 LFRCO + RTCC；首次 NFC 校时建立基准，6 小时～90 天内再次校时自动估算频偏并以 `1/16` 低频周期为单位做分数累积补偿，结果连同 CRC 持久化于 NTAG 用户块 `0x36`。
 - **双槽安全画布存储（掉电保留）**：CC2510 使用外置 W25X10 的 `0x4000～0x7FFF`（双 8 KiB 槽）；EFR32FG22 无须外挂 Flash，直接使用片内 Flash 最后两页（`0x3C000 / 0x3E000`，各 8 KiB）。两平台均为整包校验 CRC 与长度通过后才提交新槽，重启自动选择较新有效槽，全空时载入出厂默认五行模板。
@@ -128,6 +130,7 @@ sh firmware/build.sh efr32fg22 SE2213JS0E1
 - **网页画布编辑器（两主控通用）**：[web/GU440.html](web/GU440.html)
 - **技术文档**：
   - [EFR32FG22（RFRTx023L）源码与工具说明](firmware/efr32fg22/README.md)
+  - [低功耗（PM2 深睡）与 NFC 场检测（FD）门控说明](docs/power-and-nfc.zh-CN.md)
   - [协议、Flash 布局与架构说明](docs/protocol-and-architecture.zh-CN.md)
   - [刷新实验记录、FS/JS 对比与 OTP 实测](docs/refresh-notes.zh-CN.md)
   - [面板极性与红色平面分析](docs/display-polarity-analysis.zh-CN.md)
@@ -143,13 +146,13 @@ sh firmware/build.sh efr32fg22 SE2213JS0E1
 │   ├── cc2510/          # CC2510F32 固件源码与 build.sh
 │   └── efr32fg22/       # RFRTx023L EFR32FG22 固件源码与 DAPLink SWD 工具
 ├── releases/
-│   ├── cc2510/          # 预编译通用固件（canvas.bin / canvas-js.bin / clock.bin / prepare.bin / calibration.bin）
-│   └── efr32fg22/       # 预编译通用固件（clean.bin / quick.bin / clock.bin / fs.bin）
+│   ├── cc2510/          # 预编译固件（auto/canvas/canvas-js/canvas-js0c1*/clock/prepare/calibration/refurbish 及 keep/nofd/pm1 对照版）
+│   └── efr32fg22/       # 预编译固件（auto.bin / clean.bin / quick.bin / clock.bin / fs.bin）
 ├── web/                 # 通用 Web NFC 画布编辑器与单文件打包脚本（含 legacy/ 旧版入口）
 ├── android/             # Android 配套应用源码（调试签名 APK 不入库）
 ├── tools/               # 资源生成与辅助脚本（字库/农历表/刷写封装）
-├── tests/               # 主机端协议、渲染、画布与浏览器自动化测试
-├── docs/                # 接线刷入教程、技术文档、CC2510 接线图与预览图片
+├── tests/               # 主机端协议、渲染、画布、节日注入与浏览器自动化测试
+├── docs/                # 接线刷入教程、PM2/FD 说明、技术文档、接线图与预览图片
 ├── LICENSES/            # 第三方许可证（SIL OFL 1.1）
 ├── USAGE.zh-CN.md       # 完整使用教程
 ├── NOTICE               # 第三方致谢与字库声明
@@ -194,15 +197,19 @@ Android 配套应用构建需要 JDK 11、Android SDK Platform 32 与 Build Tool
 
 ## 路线图
 
-- [x] CC2510F32 离线时钟固件（经典版 / 画布版）
+- [x] CC2510F32 离线时钟固件（经典版 / 画布版 / JS 自动识别 `auto.bin`）
+- [x] CC2510 PM2 深睡（含 SWRZ014D Issue 1 DMA workaround 与安全 XDATA 布局）、NFC `FD` 严格门控 + `rf_guard` 让总线保护（T10 实测通过）
+- [x] 纯月历省电修正（取消整点全刷，实板跨 16:00 验证通过）与多国节日 NFC 注入（T10 实测 27/40 条分包重写通过）
 - [x] EFR32FG22（`RFRTx023L`）完整画布版、片内双槽存储、`NT3H2111` 初始化与免 `nRST` DCI 解锁
-- [x] FS / JS 两个屏幕家族差分局刷（`FS091/093` `1.529 s`、`JS0E1` `1.546 s`，已实测 `JS0E1` 与 `JS072`；`JS0C2` 未实测）与午夜强制全刷
+- [x] FS / JS 两个屏幕家族差分局刷（`FS091/093` `1.529 s`、`JS0E1` `1.546 s`、`JS0C1` `2.040 s`，已实测 `JS0E1` / `JS072` / `JS0C1`；`JS0C2` 未实测）与午夜强制全刷
 - [x] 16 种预设表盘、自由画布、2000～2099 离线农历日历与片内温度
 - [x] 单文件 Web NFC 画布编辑器（两主控通用）与漂移补偿持久化
 - [x] 双平台硬件接线、DCI 解锁与刷入指南（[docs/FLASHING.zh-CN.md](docs/FLASHING.zh-CN.md)）
-- [ ] 实板验证交叉组合 `cc2510/canvas-js.bin` 与 `efr32fg22/fs.bin`
-- [ ] 开机自动读取屏幕 OTP 识别 `FS / JS` 家族，合并为单主控单固件
 - [x] EFR32FG22 手机端 NFC 实传验证通过
+- [ ] 安卓 Chrome Web NFC 多包写入与“不拿开自动重连”真机确认
+- [ ] 万用表 µA 级待机电流实测
+- [ ] 实板验证 `efr32fg22/auto.bin`、`efr32fg22/fs.bin` 及 `cc2510/canvas-js.bin` 交叉组合，以及 EFR32FG22 `kind=3` 节日资源分包适配
+- [ ] 探索 FS 系列 OTP 自动识别特征，进一步合并为单主控单固件
 - [ ] 同步更新 Android 配套应用并补齐长期功耗与走时实测
 
 ---

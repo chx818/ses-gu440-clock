@@ -17,8 +17,115 @@
   }
  }
 
-function almanac(now,preset){
- const year=now.getFullYear(),y=year-2000,hour=now.getHours(),compact=preset>=10,seasons=preset%2;
+
+// Injected festival data is stored with the canvas in W25X10 flash.
+// Record: 2 rule bytes + two 12x12 1-bit glyphs (48 bytes).
+const FEST_REC=50;
+// Region packs live in HTML and are injected over NFC; firmware only evaluates
+// two rule bytes and draws two 12x12 bitmaps. rule0 is the month, rule1 the day.
+// A weekday rule uses rule0=0x80|month and rule1=(weekday<<5)|startDay: it
+// matches that weekday inside [startDay, startDay+6]. startDay=25 gives the
+// last weekday of a month. Labels fit the 24 px field (2 CJK or 4 ASCII).
+const cnCore=[
+ {label:'元旦',m:1,d:1},
+ {label:'情人',m:2,d:14},
+ {label:'妇女',m:3,d:8},{label:'植树',m:3,d:12},{label:'消费',m:3,d:15},
+ {label:'愚人',m:4,d:1},{label:'读书',m:4,d:23},{label:'航天',m:4,d:24},
+ {label:'劳动',m:5,d:1},{label:'青年',m:5,d:4},{label:'母亲',m:5,weekday:0,start:8},{label:'护士',m:5,d:12},
+ {label:'儿童',m:6,d:1},{label:'环境',m:6,d:5},{label:'父亲',m:6,weekday:0,start:15},
+ {label:'建党',m:7,d:1},
+ {label:'建军',m:8,d:1},{label:'医师',m:8,d:19},
+ {label:'抗战',m:9,d:3},{label:'教师',m:9,d:10},{label:'烈士',m:9,d:30},
+ {label:'国庆',m:10,d:1},
+ {label:'双11',m:11,d:11},{label:'感恩',m:11,weekday:4,start:22},
+ {label:'公祭',m:12,d:13},{label:'平安',m:12,d:24},{label:'圣诞',m:12,d:25}
+];
+const cnExtra=[
+ {label:'国安',m:4,d:15},{label:'地球',m:4,d:22},
+ {label:'博物',m:5,d:18},{label:'无烟',m:5,d:31},
+ {label:'海洋',m:6,d:8},{label:'禁毒',m:6,d:26},
+ {label:'918',m:9,d:18},
+ {label:'记者',m:11,d:8},{label:'消防',m:11,d:9},
+ {label:'交通',m:12,d:2},{label:'助残',m:12,d:3},{label:'宪法',m:12,d:4},{label:'澳门',m:12,d:20}
+];
+// Examples for HTML-only region injection. Labels are localized in the HTML
+// pack, not interpreted by firmware; English pages can emit compact English
+// bitmaps later without touching the device image.
+const usItems=[
+ {label:'元旦',m:1,d:1},{label:'马丁',m:1,weekday:1,start:15},
+ {label:'情人',m:2,d:14},{label:'总统',m:2,weekday:1,start:15},
+ {label:'母亲',m:5,weekday:0,start:8},{label:'阵亡',m:5,weekday:1,start:25},
+ {label:'父亲',m:6,weekday:0,start:15},{label:'自由',m:6,d:19},{label:'独立',m:7,d:4},
+ {label:'劳动',m:9,weekday:1,start:1},{label:'哥伦',m:10,weekday:1,start:8},
+ {label:'万圣',m:10,d:31},{label:'退伍',m:11,d:11},{label:'感恩',m:11,weekday:4,start:22},
+ {label:'平安',m:12,d:24},{label:'圣诞',m:12,d:25}
+];
+const jpItems=[
+ {label:'元旦',m:1,d:1},{label:'成人',m:1,weekday:1,start:8},
+ {label:'建国',m:2,d:11},{label:'天皇',m:2,d:23},{label:'昭和',m:4,d:29},
+ {label:'宪法',m:5,d:3},{label:'绿日',m:5,d:4},{label:'儿童',m:5,d:5},
+ {label:'海日',m:7,weekday:1,start:15},{label:'山日',m:8,d:11},
+ {label:'敬老',m:9,weekday:1,start:15},{label:'体育',m:10,weekday:1,start:8},
+ {label:'文化',m:11,d:3},{label:'勤劳',m:11,d:23},{label:'圣诞',m:12,d:25}
+];
+const festivalSets={
+ cn:{label:'中国 · 综合（农历 + 公历）',lunar:true,items:cnCore},
+ cn_all:{label:'中国 · 全量（含扩展纪念日）',lunar:true,items:cnCore.concat(cnExtra)},
+ cn_greg:{label:'中国 · 仅公历',lunar:false,items:cnCore},
+ cn_lunar:{label:'中国 · 仅农历传统',lunar:true,items:[]},
+ us:{label:'美国 · 联邦与常见节日',lunar:false,items:usItems},
+ jp:{label:'日本 · 法定与常见节日',lunar:false,items:jpItems},
+ off:{label:'不显示节日',lunar:false,items:[]}
+};
+function festBitmap(text){
+ const chars=Array.from(text),units=chars.reduce((n,ch)=>n+(ch.codePointAt(0)<127?6:12),0);
+ if(units>24)throw Error('节日文字太长：'+text);
+ const px=new Uint8Array(12*24),out=new Uint8Array(48);
+ let x=Math.floor((24-units)/2);
+ for(const ch of chars){
+  const cp=ch.codePointAt(0),w=cp<127?6:12,pos=glyphIndex(cp)*24;
+  for(let j=0;j<12;j++){
+   const mask=pixels12.charCodeAt(pos+2*j)*256+pixels12.charCodeAt(pos+2*j+1);
+   for(let i=0;i<w;i++)if(mask&(32768>>i))px[j*24+x+i]=1;
+  }
+  x+=w;
+ }
+ for(let j=0;j<12;j++)for(let g=0;g<2;g++){
+  let bits=0;
+  for(let i=0;i<12;i++)if(px[j*24+g*12+i])bits|=32768>>i;
+  out[g*24+j*2]=bits>>8;out[g*24+j*2+1]=bits&255;
+ }
+ return out;
+}
+function drawFestBitmap(text,x,y){
+ const b=festBitmap(text);
+ for(let g=0;g<2;g++)for(let j=0;j<12;j++)for(let i=0;i<12;i++)
+  if(b[g*24+j*2+(i>>3)]&(128>>(i&7)))c.fillRect(x+g*12+i,y+j,1,1);
+}
+function festivalBlob(region='cn'){
+ const set=festivalSets[region]||festivalSets.cn;
+ if(set.items.length>40)throw Error('节日条目最多 40 个');
+ const out=new Uint8Array(4+set.items.length*FEST_REC);
+ out.set([0x46,0x43,set.lunar?1:0,set.items.length]);
+ set.items.forEach((v,i)=>{
+  const o=4+i*FEST_REC,rule=v.d===undefined;
+  out[o]=rule?(0x80|v.m):v.m;
+  out[o+1]=rule?(v.weekday<<5)|v.start:v.d;
+  out.set(festBitmap(v.label),o+2);
+ });
+ return out;
+}
+function festivalMatch(now,items){
+ const m=now.getMonth()+1,d=now.getDate(),wd=now.getDay();
+ for(const v of items){
+  if(v.d!==undefined){if(v.m===m&&v.d===d)return v}
+  else if(v.m===m&&v.weekday===wd&&d>=v.start&&d<v.start+7)return v;
+ }
+ return null;
+}
+
+function almanac(now,preset,region='cn'){
+ const year=now.getFullYear(),y=year-2000,hour=now.getHours(),compact=preset>=10,seasons=preset%2,fset=festivalSets[region]||festivalSets.cn;
  const day=Date.UTC(year,now.getMonth(),now.getDate())/86400000,d=day-Date.UTC(year,0,1)/86400000;
  const pack=(off,i)=>sky.assets[off+(i>>2)]>>(2*(i&3))&3;
  const term=(i)=>sky.termBase[i%24]+pack(0,y*24+i);
@@ -35,7 +142,7 @@ function almanac(now,preset){
   l-=29+(v>>5);
  }
  const v=lunations[idx],m=v&15,ld=l+1,leap=v&16;
- const fest=leap?-1:[101,115,505,707,815,909,1208,1229+(v>>5)].indexOf(m*100+ld);
+ const fest=fset.lunar&&!leap?[101,115,505,707,815,909,1208,1229+(v>>5)].indexOf(m*100+ld):-1,holiday=fest<0?festivalMatch(now,fset.items):null;
  c.fillStyle=ink[0];
  {
   const x=compact?150:leap?6:0,b=compact?65:66;
@@ -64,6 +171,9 @@ function almanac(now,preset){
  if(fest>=0){
   const x=compact?169:88,b=compact?86:66;
   small(sky.festChars[2*fest],x,b);small(sky.festChars[2*fest+1],x+12,b);
+ }else if(holiday){
+  const x=compact?166:84,b=compact?86:66;
+  c.fillStyle=ink[1];drawFestBitmap(holiday.label,x,b);
  }else if(compact){
   const th=day+3-(day+3)%7,jan=Date.UTC(new Date(th*86400000).getUTCFullYear(),0,1)/86400000;
   small(18,158,87);pair(1+Math.floor((th-jan)/7),173,88);small(19,190,87);

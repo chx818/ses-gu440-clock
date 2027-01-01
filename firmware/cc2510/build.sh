@@ -36,6 +36,22 @@ if [ "${1:-}" = canvas-js0c1 ]; then
     name=canvas-js0c1
     flags="-DFAST_CLOCK -I. -DJS_FAST -DJS0C1_WAVE -DJS_CLEAN -DCANVAS"
 fi
+if [ "${1:-}" = canvas-pm1 ]; then
+    name=canvas-pm1
+    flags="-DFAST_CLOCK -DFAST_C2 -DCANVAS -DPM1_SLEEP"
+fi
+if [ "${1:-}" = canvas-nofd ]; then
+    name=canvas-nofd
+    flags="-DFAST_CLOCK -DFAST_C2 -DCANVAS -DNO_FD_POLL"
+fi
+if [ "${1:-}" = canvas-keep ]; then
+    name=canvas-keep
+    flags="-DFAST_CLOCK -DFAST_C2 -DCANVAS -DFIELD_KEEP_POLL"
+fi
+if [ "${1:-}" = auto-keep ]; then
+    name=auto-keep
+    flags="-DFAST_CLOCK -I. -DJS_FAST -DJS_CLEAN -DPANEL_AUTO -DCANVAS -DFIELD_KEEP_POLL"
+fi
 if [ "${1:-}" = canvas-js0c1-quick ]; then
     name=canvas-js0c1-quick
     flags="-DFAST_CLOCK -I. -DJS_FAST -DJS0C1_WAVE -DCANVAS"
@@ -66,8 +82,12 @@ if [ "${1:-}" = test ]; then
     flags="-DCLOCK_TEST"
 fi
 # SDCC clears XSEG before main. Reserve the entire host request including nonce.
-ram=0xf004
-size=0xe3c
+# PM2 keeps XDATA 0xF000-0xFDA1 only (0xFDA2-0xFEFF is lost). Retained
+# arrays (note/active/geom/logbuf/pm2_buf/pm2_dma) are __at 0xF004-0xF30E;
+# the linker XSEG at 0xF310 holds frame + work + check (2788 bytes), whose
+# tail inside 0xFDA2-0xFDF3 is disposable (rebuilt before any wake use).
+ram=0xf310
+size=0xae4
 if [ "$src" = refurbish.c ]; then ram=0xf008; size=0xe38; fi
 sdcc $flags -I"$ROOT" -mmcs51 --model-small --stack-auto --opt-code-size --code-size 0x7c00 --xram-loc "$ram" --xram-size "$size" --iram-size 256 -o "$BUILD/$name.ihx" "$src"
 if [ "$src" = refurbish.c ]; then

@@ -21,18 +21,23 @@ function parts(black,red,x,y,dateY,hourRed,options=0,preloaded=false,extra=[]){
  for(let i=0;i<bytes.length;i+=690){
   const a=new Uint8Array(700);a.set([id>>8,id&255,...meta,...bytes.slice(i,i+690)]);chunks.push(a)
  }
+ if((options&64)&&extra.length){
+  const last=chunks[chunks.length-1];
+  if(extra.length>499)throw Error('节日资源过大');
+  last.set(extra,201);
+ }
  return chunks
 }
-function message(index,body,now=new Date(Date.now()+2000)){
+function message(index,body,now=new Date(Date.now()+2000),kind=2){
  const a=new Uint8Array(712),v=new DataView(a.buffer);
- a.set([71,2,now.getHours(),now.getMinutes(),now.getSeconds(),index]);
+ a.set([71,kind,now.getHours(),now.getMinutes(),now.getSeconds(),index]);
  v.setUint32(6,Math.floor(now.getTime()/1000));a.set(body,10);
  v.setUint16(710,crc(a.subarray(0,710)));return a
 }
 function unpackRecord(data){
  if(!data||data.byteLength!==712)return null;
- const a=new Uint8Array(data.buffer,data.byteOffset,712).slice(),ack=!!(a[5]&128);
+ const a=new Uint8Array(data.buffer,data.byteOffset,712).slice(),ack=!!(a[5]&128),kind=a[1];
  a[5]&=127;
- if(a[0]!==71||a[1]!==2||crc(a.subarray(0,710))!==(a[710]*256+a[711]))return null;
- return {ack,index:a[5],body:a.slice(10)}
+ if(a[0]!==71||(kind!==2&&kind!==3)||crc(a.subarray(0,710))!==(a[710]*256+a[711]))return null;
+ return {ack,index:a[5],kind,body:a.slice(10,710)}
 }
